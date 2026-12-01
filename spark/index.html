@@ -2835,11 +2835,21 @@
 
   function updateDashboardViewTitle() {
     const title = document.getElementById('dashViewTitle');
-    if (!title) return;
-    if (state.dashViewMode === 'yearly') {
-      title.innerText = `Yearly Performance Summary (${state.activeYear})`;
-    } else {
-      title.innerText = `${getMonthName(state.activeMonthNumber)} ${state.activeYear}`;
+    if (title) {
+      if (state.dashViewMode === 'yearly') {
+        title.innerText = `Yearly Performance Summary (${state.activeYear})`;
+      } else {
+        title.innerText = `${getMonthName(state.activeMonthNumber)} ${state.activeYear}`;
+      }
+    }
+    const winEl = document.getElementById('globalActiveWindowLabel');
+    if (winEl && state.activeYear && state.activeMonthNumber) {
+      const yInt = parseInt(state.activeYear, 10);
+      const mInt = parseInt(state.activeMonthNumber, 10);
+      const lastD = new Date(yInt, mInt, 0).getDate();
+      const shortM = getMonthName(state.activeMonthNumber).substring(0, 3);
+      const shortY = String(state.activeYear).slice(-2);
+      winEl.innerText = `Month: 01 ${shortM} ${shortY} → ${String(lastD).padStart(2, '0')} ${shortM} ${shortY}`;
     }
   }
 
@@ -2863,23 +2873,27 @@
     state.activeYear = val;
     state.activeMonth = `${val}-${state.activeMonthNumber}`;
     state.days = [];
+    state.workDiary = null;
+    state.yearlyData = null;
     state.leaveRegister = null;
     state.odRegister = null;
     updateDashboardViewTitle();
-    renderAttendanceTable([]);
-    renderAttendanceCalendarGrid([]);
+    const skeletonDays = enrichDaysWithWorkDiary_([], null, state.activeYear, state.activeMonthNumber);
+    renderAttendanceTable(skeletonDays);
+    renderAttendanceCalendarGrid(skeletonDays);
     loadFullData();
   }
 
   function handleMonthChange(val) {
     state.activeMonthNumber = val;
     state.activeMonth = `${state.activeYear}-${val}`;
+    state.registerMonthNumber = val;
     state.days = [];
-    state.leaveRegister = null;
-    state.odRegister = null;
+    state.workDiary = null;
     updateDashboardViewTitle();
-    renderAttendanceTable([]);
-    renderAttendanceCalendarGrid([]);
+    const skeletonDays = enrichDaysWithWorkDiary_([], null, state.activeYear, state.activeMonthNumber);
+    renderAttendanceTable(skeletonDays);
+    renderAttendanceCalendarGrid(skeletonDays);
     loadFullData();
   }
 
@@ -3158,6 +3172,22 @@
     return `${hrs}h ${mins}m`;
   }
 
+  function saveClientMonthCache_(monthKey) {
+    const m = monthKey || state.activeMonth || `${state.activeYear}-${state.activeMonthNumber}`;
+    const clientCacheKey = `spark_month_cache_${state.activePen}_${m}`;
+    try {
+      localStorage.setItem(clientCacheKey, JSON.stringify({
+        monthKey: m,
+        pen: state.activePen,
+        savedAt: Date.now(),
+        summary: state.summary,
+        workDiary: state.workDiary,
+        days: state.days,
+        yearlyData: state.yearlyData
+      }));
+    } catch (eSave) {}
+  }
+
   // =========================================================================
   // PROGRESSIVE STAGED DATA LOADING: INSTANT CLIENT CACHE, SUMMARY FIRST, CHARTS AFTER
   // =========================================================================
@@ -3207,6 +3237,13 @@
               renderAttendanceTable(cData.days);
               renderAttendanceCalendarGrid(cData.days);
             }
+            if (cData.yearlyData && cData.yearlyData.ok) {
+              state.yearlyData = cData.yearlyData;
+              state.leaveRegister = cData.yearlyData.leaveRegister || [];
+              state.odRegister = cData.yearlyData.odRegister || [];
+              state.registerPen = state.activePen;
+              if (cData.yearlyData.yearlyCounts) state.yearlyCounts = cData.yearlyData.yearlyCounts;
+            }
             const cacheEl = document.getElementById('globalCacheStatus');
             if (cacheEl) cacheEl.innerText = 'Cache: Instant (Client)';
           }
@@ -3221,12 +3258,22 @@
     if (loadBtn) loadBtn.disabled = true;
 
     try {
-      // STAGE 1: Instant load of summary figures, days, and stats (<200ms)
+      // STAGE 1: Unified cross-system server bundle (summary + days + workDiary + yearlyData)
       const res = await callApi('apiGetDashboardSummary', state.token, refDateISO, state.activePen, !!forceFresh);
       
       if (res && res.ok) {
         state.summary = res;
         state.employees = res.employees || [];
+        if (res.workDiary && res.workDiary.ok) {
+          state.workDiary = res.workDiary;
+        }
+        if (res.yearlyData && res.yearlyData.ok) {
+          state.yearlyData = res.yearlyData;
+          state.leaveRegister = res.yearlyData.leaveRegister || [];
+          state.odRegister = res.yearlyData.odRegister || [];
+          state.registerPen = state.activePen;
+          if (res.yearlyData.yearlyCounts) state.yearlyCounts = res.yearlyData.yearlyCounts;
+        }
 
         // Paint Stage 1 immediately!
         renderQuickPunchPreview(res.todayRecord);
@@ -3234,30 +3281,35 @@
         renderYearlyBreakdown(res.yearlyCounts);
         renderCoffLedger(res);
 
-        // Header active calendar month window (e.g. Month: 01 Nov 26 -> 30 Nov 26)
         updateDashboardViewTitle();
         const winEl = document.getElementById('globalActiveWindowLabel');
-        if (winEl) {
-          winEl.innerText = `Month: ${res.windowLabel || ('01 ' + getMonthName(state.activeMonthNumber).substring(0,3) + ' ' + state.activeYear.slice(-2) + ' → ' + new Date(parseInt(state.activeYear,10), parseInt(state.activeMonthNumber,10), 0).getDate() + ' ' + getMonthName(state.activeMonthNumber).substring(0,3) + ' ' + state.activeYear.slice(-2))}`;
+        if (winEl && res.windowLabel) {
+          winEl.innerText = `Month: ${res.windowLabel}`;
         }
 
         const cacheEl = document.getElementById('globalCacheStatus');
         if (cacheEl) cacheEl.innerText = `Cache: ${res.cached ? res.cached.toUpperCase() : 'Live'}`;
 
-        // 1. Immediately render days table and calendar grid from Stage 1 (<200ms!)
-        if (res.days && res.days.length > 0) {
-          const rawList = Array.isArray(res.days) ? res.days : ((res.days && res.days.list) ? res.days.list : []);
-          const enrichedList = enrichDaysWithWorkDiary_(rawList, state.workDiary, state.activeYear, state.activeMonthNumber);
-          state.days = enrichedList;
-          renderAttendanceTable(enrichedList);
-          renderAttendanceCalendarGrid(enrichedList);
-        }
+        // 1. Immediately render days table and calendar grid
+        const rawList = Array.isArray(res.days) ? res.days : ((res.days && res.days.list) ? res.days.list : []);
+        const enrichedList = enrichDaysWithWorkDiary_(rawList, state.workDiary, state.activeYear, state.activeMonthNumber);
+        state.days = enrichedList;
+        renderAttendanceTable(enrichedList);
+        renderAttendanceCalendarGrid(enrichedList);
 
         // 2. Render attendance KPIs with latest data
         renderAttendanceKPIsFromSummary(res);
 
-        // 3. Immediately update work diary stats and charts (<200ms!)
-        if (res.workDiaryStats) {
+        // 3. Immediately update work diary timeline, stats and charts!
+        if (state.workDiary && state.workDiary.ok) {
+          try {
+            renderTimeline(state.workDiary.dailyDiaries);
+            renderCharts(state.workDiary.stats || res.workDiaryStats, state.workDiary.dailyDiaries);
+            updateWorkDiaryKPIs(state.workDiary.stats || res.workDiaryStats);
+          } catch (eWdRender) {
+            console.warn('WorkDiary render note:', eWdRender);
+          }
+        } else if (res.workDiaryStats) {
           try {
             updateWorkDiaryKPIs(res.workDiaryStats);
             renderCharts(res.workDiaryStats, []);
@@ -3265,6 +3317,9 @@
             console.warn('Charts render note:', eCharts);
           }
         }
+
+        // Save complete bundle immediately to client cache
+        saveClientMonthCache_(m);
 
         // Only restore user session if token exists and user didn't sign out
         if (state.token && !state.currentUser) {
@@ -3280,34 +3335,26 @@
       if (loadText) loadText.innerText = 'Sync';
       if (loadBtn) loadBtn.disabled = false;
 
-      // STAGE 2: Fetch detailed diary timeline in background (asynchronous, non-blocking)
-      callApi('apiGetWorkDiaryData', state.token, m, state.activePen).then(wdRes => {
-        if (wdRes && wdRes.ok) {
-          state.workDiary = wdRes;
-          renderTimeline(wdRes.dailyDiaries);
-          renderCharts(wdRes.stats || (state.summary && state.summary.workDiaryStats), wdRes.dailyDiaries);
-          updateWorkDiaryKPIs(wdRes.stats || (state.summary && state.summary.workDiaryStats));
-          if (state.days && state.days.length > 0) {
-            const reEnriched = enrichDaysWithWorkDiary_(state.days, wdRes, state.activeYear, state.activeMonthNumber);
-            state.days = reEnriched;
-            renderAttendanceTable(reEnriched);
-            renderAttendanceCalendarGrid(reEnriched);
+      // Fallback Stage 2 only if workDiary wasn't included in unified bundle
+      if (!state.workDiary || state.workDiary.selectedMonth !== m) {
+        callApi('apiGetWorkDiaryData', state.token, m, state.activePen).then(wdRes => {
+          if (wdRes && wdRes.ok) {
+            state.workDiary = wdRes;
+            renderTimeline(wdRes.dailyDiaries);
+            renderCharts(wdRes.stats || (state.summary && state.summary.workDiaryStats), wdRes.dailyDiaries);
+            updateWorkDiaryKPIs(wdRes.stats || (state.summary && state.summary.workDiaryStats));
+            if (state.days && state.days.length > 0) {
+              const reEnriched = enrichDaysWithWorkDiary_(state.days, wdRes, state.activeYear, state.activeMonthNumber);
+              state.days = reEnriched;
+              renderAttendanceTable(reEnriched);
+              renderAttendanceCalendarGrid(reEnriched);
+            }
+            saveClientMonthCache_(m);
           }
-          // Save complete package to client-side localStorage cache for instant future loads!
-          try {
-            localStorage.setItem(clientCacheKey, JSON.stringify({
-              monthKey: m,
-              pen: state.activePen,
-              savedAt: Date.now(),
-              summary: state.summary,
-              workDiary: state.workDiary,
-              days: state.days
-            }));
-          } catch (eSave) {}
-        }
-      }).catch(errWd => {
-        console.warn('Background work diary fetch note:', errWd);
-      });
+        }).catch(errWd => {
+          console.warn('Background work diary fetch note:', errWd);
+        });
+      }
 
       if (state.dashViewMode === 'yearly') {
         loadYearlyDashboard();
@@ -3738,10 +3785,21 @@
   async function loadYearlyDashboard() {
     const tbody = document.getElementById('yearlyMonthsTableBody');
     if (!tbody) return;
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 20px; color: var(--text-muted);">Loading yearly records...</td></tr>';
-    
+
     try {
-      const res = await callApi('apiGetYearlyDashboard', state.token, state.activeYear, state.activePen);
+      let res = (state.yearlyData && state.yearlyData.ok && String(state.yearlyData.year) === String(state.activeYear) && state.registerPen === state.activePen)
+        ? state.yearlyData
+        : null;
+
+      if (!res) {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 20px; color: var(--text-muted);">Loading yearly records...</td></tr>';
+        res = await callApi('apiGetYearlyDashboard', state.token, state.activeYear, state.activePen);
+        if (res && res.ok) {
+          state.yearlyData = res;
+          state.registerPen = state.activePen;
+        }
+      }
+
       if (res && res.ok && res.months) {
         tbody.innerHTML = '';
         let totWorkDays = 0, totPres = 0, totOD = 0, totCL = 0, totCOFF = 0, totWorkH = 0, totMtgH = 0, totExtraH = 0;
@@ -3968,10 +4026,17 @@
 
   async function ensureYearlyDataLoaded() {
     const penToLoad = state.currentUser ? state.currentUser.pen : (state.activePen || '858575');
+    if (state.yearlyData && state.yearlyData.ok && String(state.yearlyData.year) === String(state.activeYear) && state.registerPen === penToLoad) {
+      state.leaveRegister = state.yearlyData.leaveRegister || [];
+      state.odRegister = state.yearlyData.odRegister || [];
+      if (state.yearlyData.yearlyCounts) state.yearlyCounts = state.yearlyData.yearlyCounts;
+      return;
+    }
     if (!state.leaveRegister || !state.odRegister || state.registerPen !== penToLoad) {
       try {
         const res = await callApi('apiGetYearlyDashboard', state.token, state.activeYear, penToLoad);
         if (res && res.ok) {
+          state.yearlyData = res;
           state.leaveRegister = res.leaveRegister || [];
           state.odRegister = res.odRegister || [];
           state.registerPen = penToLoad;
@@ -5400,15 +5465,7 @@
 
     // Save to localStorage immediately
     const m = state.activeMonth || `${state.activeYear}-${state.activeMonthNumber}`;
-    const clientCacheKey = `spark_month_cache_${state.activePen}_${m}`;
-    try {
-      localStorage.setItem(clientCacheKey, JSON.stringify({
-        savedAt: Date.now(),
-        summary: state.summary,
-        workDiary: state.workDiary,
-        days: state.days
-      }));
-    } catch (eSave) {}
+    saveClientMonthCache_(m);
 
     // 2. BACKGROUND PERSISTENCE & SILENT SYNC
     try {
@@ -5727,15 +5784,7 @@
 
     // Save to localStorage immediately!
     const mStr = `${y}-${String(m).padStart(2, '0')}`;
-    const clientCacheKey = `spark_month_cache_${state.activePen}_${mStr}`;
-    try {
-      localStorage.setItem(clientCacheKey, JSON.stringify({
-        savedAt: Date.now(),
-        summary: state.summary,
-        workDiary: state.workDiary,
-        days: state.days
-      }));
-    } catch (eSave) {}
+    saveClientMonthCache_(mStr);
 
     // 2. ASYNC BACKGROUND PERSISTENCE & PARALLEL SILENT SYNC
     try {
@@ -5776,15 +5825,7 @@
         renderAttendanceCalendarGrid(enrichedList);
         renderAttendanceTable(enrichedList);
       }
-      const clientCacheKey = `spark_month_cache_${state.activePen}_${state.activeYear}-${state.activeMonthNumber}`;
-      try {
-        localStorage.setItem(clientCacheKey, JSON.stringify({
-          savedAt: Date.now(),
-          summary: state.summary,
-          workDiary: state.workDiary,
-          days: state.days
-        }));
-      } catch (eSave) {}
+      saveClientMonthCache_(`${state.activeYear}-${state.activeMonthNumber}`);
     } catch (e) {
       console.warn('Silent refresh error:', e);
     }
