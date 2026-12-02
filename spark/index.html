@@ -1045,6 +1045,10 @@
         <svg style="width: 15px; height: 15px;"><use href="#icon-layers"></use></svg>
         <span>Leave &amp; OD Register</span>
       </button>
+      <button onclick="switchTab('calendar')" id="navTabCalendar" class="nav-pill">
+        <svg style="width: 15px; height: 15px;"><use href="#icon-video"></use></svg>
+        <span>Schedule</span>
+      </button>
     </nav>
   </div>
 </header>
@@ -1236,14 +1240,14 @@
         </div>
       </div>
 
-      <!-- 6. Monthly PDF -->
-      <div onclick="downloadMonthlyPdf()" class="action-card">
+      <!-- 6. Schedule Meeting -->
+      <div onclick="switchTab('calendar')" class="action-card">
         <div class="action-icon-circle" style="background: #ffe4e6; color: #e11d48;">
-          <svg style="width: 20px; height: 20px;"><use href="#icon-file-down"></use></svg>
+          <svg style="width: 20px; height: 20px;"><use href="#icon-calendar"></use></svg>
         </div>
         <div>
-          <div style="font-weight: 800; font-size: 14px; color: var(--text-main);">Monthly PDF</div>
-          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Official B&W diary</div>
+          <div style="font-weight: 800; font-size: 14px; color: var(--text-main);">Schedule Meeting</div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Calendar &amp; upcoming events</div>
         </div>
       </div>
 
@@ -2079,6 +2083,45 @@
 
   </section>
 
+  <!-- ===================================================================== -->
+  <!-- TAB 7: GOOGLE CALENDAR SCHEDULE & UPCOMING EVENTS                     -->
+  <!-- ===================================================================== -->
+  <section id="viewCalendar" style="display: none;">
+
+    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 14px;">
+      <div>
+        <h2 style="font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px; margin: 0;">
+          <svg style="width: 18px; height: 18px; color: var(--primary);"><use href="#icon-calendar"></use></svg>
+          <span>Schedule &amp; Upcoming Calendar Events</span>
+        </h2>
+        <div id="calendarNameSubtitle" style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">View, schedule, and edit events directly on your Google Calendar</div>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <select id="calDaysAhead" onchange="loadUpcomingCalendarEvents(true)" class="select-custom" style="font-size: 12px; padding-top: 5px; padding-bottom: 5px;">
+          <option value="30">Next 30 Days</option>
+          <option value="60" selected>Next 60 Days</option>
+          <option value="90">Next 90 Days</option>
+        </select>
+        <button onclick="loadUpcomingCalendarEvents(true)" class="btn btn-secondary btn-sm">
+          <svg style="width: 14px; height: 14px;"><use href="#icon-refresh"></use></svg>
+          <span>Refresh</span>
+        </button>
+        <button onclick="openScheduleCalModal()" class="btn btn-primary btn-sm">
+          <svg style="width: 14px; height: 14px;"><use href="#icon-video"></use></svg>
+          <span>+ Schedule Meeting</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="calendarEventsContainer" style="display: flex; flex-direction: column; gap: 10px;">
+      <div class="card" style="text-align: center; padding: 32px; color: var(--text-muted);">
+        Click Refresh or open this tab to load upcoming Google Calendar events...
+      </div>
+    </div>
+
+  </section>
+
 </main>
 
 <!-- ========================================================================= -->
@@ -2635,6 +2678,53 @@
   </div>
 </div>
 
+<!-- 11. SCHEDULE / EDIT GOOGLE CALENDAR EVENT MODAL -->
+<div id="modalCalEvent" class="modal-overlay">
+  <div class="modal-box">
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
+      <h3 id="modalCalEventTitle" style="font-size: 16px; font-weight: 800;">Schedule Google Calendar Meeting</h3>
+      <button onclick="closeModal('modalCalEvent')" class="btn btn-secondary btn-icon" style="border: none;"><svg style="width: 16px; height: 16px;"><use href="#icon-close"></use></svg></button>
+    </div>
+    <form onsubmit="handleSaveCalEvent(event)">
+      <input type="hidden" id="calEventId">
+      <div class="form-group">
+        <label class="form-label">Event Title / Subject</label>
+        <input type="text" id="calEventTitleInput" class="form-input" placeholder="e.g. Review Meeting with Director" required>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+        <div class="form-group">
+          <label class="form-label">Date</label>
+          <input type="date" id="calEventDate" class="form-input" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Start Time</label>
+          <input type="time" id="calEventStart" class="form-input" value="10:30" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">End Time</label>
+          <input type="time" id="calEventEnd" class="form-input" value="11:30" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Location / Meet Link (Optional)</label>
+        <input type="text" id="calEventLocation" class="form-input" placeholder="e.g. Conference Hall / Google Meet">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description / Agenda (Optional)</label>
+        <textarea id="calEventDesc" class="form-textarea" rows="2" placeholder="Meeting agenda or notes..."></textarea>
+      </div>
+      <div class="form-group" id="calEventGuestsGroup">
+        <label class="form-label">Invite Guests (Comma-separated emails, optional)</label>
+        <input type="text" id="calEventGuests" class="form-input" placeholder="e.g. colleague@kerala.gov.in">
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px;">
+        <button type="button" onclick="closeModal('modalCalEvent')" class="btn btn-secondary">Cancel</button>
+        <button type="submit" id="btnSaveCalEvent" class="btn btn-primary">Save to Calendar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- ========================================================================= -->
 <!-- JAVASCRIPT: PURE LEAN LOGIC, REST API / GAS RUNNER, STAGED DATA LOADING     -->
 <!-- ========================================================================= -->
@@ -3123,7 +3213,7 @@
       return;
     }
 
-    const tabs = ['quick', 'dash', 'attendance', 'timeline', 'admin', 'leaveRegister'];
+    const tabs = ['quick', 'dash', 'attendance', 'timeline', 'admin', 'leaveRegister', 'calendar'];
     tabs.forEach(t => {
       const sec = document.getElementById(`view${capitalize(t)}`);
       const btn = document.getElementById(`navTab${capitalize(t)}`);
@@ -3158,6 +3248,10 @@
 
     if (tab === 'admin') {
       renderAdminUsersTable();
+    }
+
+    if (tab === 'calendar') {
+      loadUpcomingCalendarEvents();
     }
   }
 
@@ -5557,7 +5651,7 @@
         invalidateClientCacheForDate_(data.date);
         loadFullData(true);
       } else {
-        alert((res && res.message) ? res.message : 'Meeting saved');
+        alert((res && (res.error || res.message)) ? (res.error || res.message) : 'Could not save meeting. Please check the time and try again.');
       }
     } catch (err) {
       alert('Save meeting error');
@@ -5622,7 +5716,7 @@
         invalidateClientCacheForDate_(data.date);
         loadFullData(true);
       } else {
-        alert((res && res.message) ? res.message : 'Work task saved');
+        alert((res && (res.error || res.message)) ? (res.error || res.message) : 'Could not save work task. Please check the time and try again.');
       }
     } catch (err) {
       alert('Save work error');
@@ -6278,7 +6372,177 @@
       console.error('[PWA] Prompt error:', err);
     }
   }
+
+  // =========================================================================
+  // GOOGLE CALENDAR SCHEDULE & UPCOMING EVENTS PAGE
+  // =========================================================================
+  state.calendarEvents = null;
+
+  async function loadUpcomingCalendarEvents(forceRefresh) {
+    const container = document.getElementById('calendarEventsContainer');
+    if (!container) return;
+
+    if (!forceRefresh && Array.isArray(state.calendarEvents)) {
+      renderUpcomingCalendarEvents(state.calendarEvents);
+      return;
+    }
+
+    container.innerHTML = '<div class="card" style="text-align: center; padding: 32px; color: var(--text-muted);">Loading upcoming Google Calendar events...</div>';
+    const daysAhead = document.getElementById('calDaysAhead') ? document.getElementById('calDaysAhead').value : '60';
+
+    try {
+      const res = await callApi('apiGetUpcomingCalendarEvents', state.token, daysAhead);
+      if (res && res.ok) {
+        state.calendarEvents = res.events || [];
+        const sub = document.getElementById('calendarNameSubtitle');
+        if (sub && res.calendarName) {
+          sub.innerText = `Calendar: ${res.calendarName} • ${state.calendarEvents.length} upcoming event(s)`;
+        }
+        renderUpcomingCalendarEvents(state.calendarEvents);
+      } else {
+        container.innerHTML = `<div class="card" style="text-align: center; padding: 24px; color: var(--danger);">${(res && res.error) ? res.error : 'Failed to load calendar events.'}</div>`;
+      }
+    } catch (err) {
+      container.innerHTML = `<div class="card" style="text-align: center; padding: 24px; color: var(--danger);">Error loading calendar: ${err.message || err}</div>`;
+    }
+  }
+
+  function renderUpcomingCalendarEvents(events) {
+    const container = document.getElementById('calendarEventsContainer');
+    if (!container) return;
+
+    if (!events || events.length === 0) {
+      container.innerHTML = `
+        <div class="card" style="text-align: center; padding: 36px; color: var(--text-muted);">
+          <div style="font-size: 14px; font-weight: 700; margin-bottom: 6px;">No upcoming events found</div>
+          <div style="font-size: 12px;">Click <strong>+ Schedule Meeting</strong> to add an event to your Google Calendar.</div>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = '';
+    events.forEach(ev => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; border-left: 4px solid var(--primary); padding: 14px 16px;';
+
+      const timeStr = ev.isAllDay ? 'All Day' : `${ev.startTime} – ${ev.endTime}`;
+      const locHtml = ev.location ? `<span style="font-size: 11px; color: var(--text-secondary); background: var(--bg-card-subtle); padding: 2px 8px; border-radius: 6px;">📍 ${ev.location}</span>` : '';
+      const descHtml = ev.description ? `<div style="font-size: 12px; color: var(--text-muted); margin-top: 4px; max-width: 650px;">${ev.description}</div>` : '';
+
+      card.innerHTML = `
+        <div style="display: flex; align-items: flex-start; gap: 14px; flex: 1; min-width: 240px;">
+          <div style="min-width: 82px; text-align: center; background: var(--primary-subtle); border-radius: 10px; padding: 8px 10px;">
+            <div style="font-size: 11px; font-weight: 800; color: var(--primary); text-transform: uppercase;">${ev.dayName || ''}</div>
+            <div style="font-size: 13px; font-weight: 900; color: var(--text-main);">${ev.date}</div>
+          </div>
+          <div>
+            <div style="font-size: 15px; font-weight: 800; color: var(--text-main);">${ev.title}</div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px;">
+              <span class="badge-pill-soft" style="background: #f3e8ff; color: #7c3aed; font-weight: 700; font-size: 11px;">🕒 ${timeStr}</span>
+              ${locHtml}
+            </div>
+            ${descHtml}
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <button onclick="openEditCalModal('${encodeURIComponent(ev.id)}')" class="btn btn-secondary btn-sm" title="Edit Event">
+            <svg style="width: 14px; height: 14px;"><use href="#icon-edit"></use></svg>
+            <span>Edit</span>
+          </button>
+          <button onclick="handleDeleteCalEvent('${encodeURIComponent(ev.id)}')" class="btn btn-secondary btn-icon" style="width: 32px; height: 32px; color: var(--danger); border-color: var(--danger-border);" title="Delete Event">
+            <svg style="width: 14px; height: 14px;"><use href="#icon-trash"></use></svg>
+          </button>
+        </div>
+      `;
+      container.appendChild(card);
+    });
+  }
+
+  function openScheduleCalModal() {
+    document.getElementById('modalCalEventTitle').innerText = 'Schedule Google Calendar Meeting';
+    document.getElementById('calEventId').value = '';
+    document.getElementById('calEventTitleInput').value = '';
+    document.getElementById('calEventDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('calEventStart').value = '10:30';
+    document.getElementById('calEventEnd').value = '11:30';
+    document.getElementById('calEventLocation').value = '';
+    document.getElementById('calEventDesc').value = '';
+    document.getElementById('calEventGuests').value = '';
+    const gGrp = document.getElementById('calEventGuestsGroup');
+    if (gGrp) gGrp.style.display = 'block';
+    openModal('modalCalEvent');
+  }
+
+  function openEditCalModal(encId) {
+    const id = decodeURIComponent(encId || '');
+    const ev = (state.calendarEvents || []).find(e => e.id === id);
+    if (!ev) return;
+
+    document.getElementById('modalCalEventTitle').innerText = 'Edit Calendar Event';
+    document.getElementById('calEventId').value = ev.id;
+    document.getElementById('calEventTitleInput').value = ev.title || '';
+    document.getElementById('calEventDate').value = ev.date || '';
+    document.getElementById('calEventStart').value = ev.startTime || '10:30';
+    document.getElementById('calEventEnd').value = ev.endTime || '11:30';
+    document.getElementById('calEventLocation').value = ev.location || '';
+    document.getElementById('calEventDesc').value = ev.description || '';
+    const gGrp = document.getElementById('calEventGuestsGroup');
+    if (gGrp) gGrp.style.display = 'none';
+    openModal('modalCalEvent');
+  }
+
+  async function handleSaveCalEvent(e) {
+    e.preventDefault();
+    const id = document.getElementById('calEventId').value;
+    const payload = {
+      title: document.getElementById('calEventTitleInput').value.trim(),
+      date: document.getElementById('calEventDate').value,
+      startTime: document.getElementById('calEventStart').value,
+      endTime: document.getElementById('calEventEnd').value,
+      location: document.getElementById('calEventLocation').value.trim(),
+      description: document.getElementById('calEventDesc').value.trim(),
+      guests: document.getElementById('calEventGuests').value.trim()
+    };
+
+    const btn = document.getElementById('btnSaveCalEvent');
+    const origText = btn ? btn.innerText : 'Save to Calendar';
+    if (btn) { btn.disabled = true; btn.innerText = 'Saving...'; }
+
+    try {
+      const res = id
+        ? await callApi('apiUpdateCalendarEvent', state.token, id, payload)
+        : await callApi('apiScheduleCalendarEvent', state.token, payload);
+
+      if (res && res.ok) {
+        closeModal('modalCalEvent');
+        loadUpcomingCalendarEvents(true);
+      } else {
+        alert((res && res.error) ? res.error : 'Could not save calendar event');
+      }
+    } catch (err) {
+      alert('Calendar save error: ' + (err.message || err));
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerText = origText; }
+    }
+  }
+
+  async function handleDeleteCalEvent(encId) {
+    const id = decodeURIComponent(encId || '');
+    if (!confirm('Delete this event from your Google Calendar?')) return;
+    try {
+      const res = await callApi('apiDeleteCalendarEvent', state.token, id);
+      if (res && res.ok) {
+        state.calendarEvents = (state.calendarEvents || []).filter(e => e.id !== id);
+        renderUpcomingCalendarEvents(state.calendarEvents);
+      } else {
+        alert((res && res.error) ? res.error : 'Could not delete event');
+      }
+    } catch (err) {
+      alert('Calendar delete error: ' + (err.message || err));
+    }
+  }
 </script>
 </body>
 </html>
-
