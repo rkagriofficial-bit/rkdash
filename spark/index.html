@@ -2103,6 +2103,10 @@
           <option value="60" selected>Next 60 Days</option>
           <option value="90">Next 90 Days</option>
         </select>
+        <a href="https://calendar.google.com/calendar/r" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="text-decoration: none;">
+          <svg style="width: 14px; height: 14px;"><use href="#icon-calendar"></use></svg>
+          <span>Open Google Calendar</span>
+        </a>
         <button onclick="loadUpcomingCalendarEvents(true)" class="btn btn-secondary btn-sm">
           <svg style="width: 14px; height: 14px;"><use href="#icon-refresh"></use></svg>
           <span>Refresh</span>
@@ -5663,7 +5667,7 @@
     try {
       const res = await callApi('apiDeleteMeeting', state.token, id);
       if (res && res.ok) {
-        invalidateClientCacheForDate_();
+        invalidateClientCacheForDate_(res.deletedDate);
         loadFullData(true);
       }
       else alert((res && res.message) ? res.message : 'Meeting deleted');
@@ -5728,7 +5732,7 @@
     try {
       const res = await callApi('apiDeleteWorkTask', state.token, id);
       if (res && res.ok) {
-        invalidateClientCacheForDate_();
+        invalidateClientCacheForDate_(res.deletedDate);
         loadFullData(true);
       }
       else alert((res && res.message) ? res.message : 'Task deleted');
