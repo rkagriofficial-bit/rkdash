@@ -1099,93 +1099,109 @@
   </div>
 
   <!-- ===================================================================== -->
-  <!-- TAB 1: QUICK ACTIONS (LANDING VIEW - MATCHES IMAGE 1)                  -->
+  <!-- TAB 1: QUICK ACTIONS (RESPONSIVE WEB & MOBILE REDESIGN)               -->
   <!-- ===================================================================== -->
   <section id="viewQuick" style="display: block;">
-    
-    <!-- ATTENDANCE PUNCH CARD (EXACT LAYOUT OF IMAGE media_1794793736026_4ce470a0) -->
-    <div class="punch-card" style="margin-bottom: 16px;">
-      
-      <!-- Top Row: Illustration, Divider, Clock, Punch In/Out, Today Preview -->
-      <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--border-subtle);">
-        
-        <!-- Left: Calendar Illustration & Leaves -->
-        <div style="display: flex; align-items: center; gap: 16px;">
-          <div style="width: 58px; height: 58px; border-radius: 14px; background: linear-gradient(135deg, #eff6ff, #dbeafe); border: 1px solid #bfdbfe; display: flex; align-items: center; justify-content: center; position: relative;">
-            <svg style="width: 32px; height: 32px; color: #2563eb;"><use href="#icon-calendar"></use></svg>
-            <div style="position: absolute; bottom: -3px; right: -3px; width: 20px; height: 20px; border-radius: 50%; background: #10b981; border: 2px solid #ffffff; display: flex; align-items: center; justify-content: center; color: #ffffff;">
-              <svg style="width: 11px; height: 11px; stroke-width: 3;"><use href="#icon-check-square"></use></svg>
+
+    <!-- 1. ATTENDANCE PUNCH CARD -->
+    <div class="punch-card" style="margin-bottom: 14px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
+        <div style="display: flex; align-items: center; gap: 14px;">
+          <div style="width: 52px; height: 52px; border-radius: 14px; background: linear-gradient(135deg, #eff6ff, #dbeafe); border: 1px solid #bfdbfe; display: flex; align-items: center; justify-content: center; position: relative; flex-shrink: 0;">
+            <svg style="width: 28px; height: 28px; color: #2563eb;"><use href="#icon-calendar"></use></svg>
+            <div style="position: absolute; bottom: -3px; right: -3px; width: 18px; height: 18px; border-radius: 50%; background: #10b981; border: 2px solid #ffffff; display: flex; align-items: center; justify-content: center; color: #ffffff;">
+              <svg style="width: 10px; height: 10px; stroke-width: 3;"><use href="#icon-check-square"></use></svg>
             </div>
           </div>
-
-          <!-- Divider -->
-          <div style="width: 1px; height: 48px; background: var(--border-card); margin: 0 4px;"></div>
-
-          <!-- Clock & Date -->
           <div>
-            <div style="font-size: 11px; font-weight: 800; color: #2563eb; letter-spacing: 0.8px; text-transform: uppercase;">Attendance Punch</div>
-            <div id="liveClock" class="font-mono font-black" style="font-size: 30px; line-height: 1.1; color: var(--text-main); letter-spacing: -0.5px;">07:15:22</div>
-            <div id="liveDate" style="font-size: 12px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">Mon, 16 Nov 2026</div>
+            <div style="font-size: 11px; font-weight: 800; color: #2563eb; letter-spacing: 0.7px; text-transform: uppercase;">Attendance Punch</div>
+            <div id="liveClock" class="font-mono font-black" style="font-size: 28px; line-height: 1.1; color: var(--text-main); letter-spacing: -0.5px;">07:15:22</div>
+            <div id="liveDate" style="font-size: 12px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">--</div>
           </div>
         </div>
 
-        <!-- Middle: Action Buttons (Punch In & Punch Out) -->
-        <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-          <button onclick="quickPunchIn()" id="btnQuickIn" class="btn btn-success" style="padding: 12px 22px; font-size: 14px; font-weight: 700; border-radius: 12px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);">
-            <svg style="width: 18px; height: 18px;"><use href="#icon-login"></use></svg>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <button onclick="quickPunchIn()" id="btnQuickIn" class="btn btn-success" style="padding: 11px 18px; font-size: 13px; font-weight: 700; border-radius: 12px; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);">
+            <svg style="width: 17px; height: 17px;"><use href="#icon-login"></use></svg>
             <span>Punch In (Now)</span>
           </button>
 
-          <button onclick="quickPunchOut()" id="btnQuickOut" class="btn btn-primary" style="padding: 12px 22px; font-size: 14px; font-weight: 700; border-radius: 12px; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);">
-            <svg style="width: 18px; height: 18px;"><use href="#icon-logout-box"></use></svg>
+          <button onclick="quickPunchOut()" id="btnQuickOut" class="btn btn-primary" style="padding: 11px 18px; font-size: 13px; font-weight: 700; border-radius: 12px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);">
+            <svg style="width: 17px; height: 17px;"><use href="#icon-logout-box"></use></svg>
             <span>Punch Out (Now)</span>
           </button>
-        </div>
 
-        <!-- Right: Today Preview Badge & Reset Button -->
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <div style="display: flex; align-items: center; gap: 8px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: var(--radius-md); padding: 7px 14px; font-size: 13px;">
-            <span style="color: var(--text-muted); font-weight: 600;">Today:</span>
-            <span id="todayPunchPreview" class="font-mono font-bold" style="color: #059669;">-- / --</span>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <div style="display: flex; align-items: center; gap: 6px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: var(--radius-md); padding: 7px 12px; font-size: 12px;">
+              <span style="color: var(--text-muted); font-weight: 600;">Today:</span>
+              <span id="todayPunchPreview" class="font-mono font-bold" style="color: #059669;">-- / --</span>
+            </div>
+            <button onclick="resetTodayPunch()" class="btn btn-secondary btn-icon" style="color: var(--danger); border-color: var(--danger-border); border-radius: 50%; width: 32px; height: 32px;" title="Reset Today's Punch">
+              <svg style="width: 14px; height: 14px;"><use href="#icon-reset"></use></svg>
+            </button>
           </div>
-          <button onclick="resetTodayPunch()" class="btn btn-secondary btn-icon" style="color: var(--danger); border-color: var(--danger-border); border-radius: 50%;" title="Reset Today's Punch">
-            <svg style="width: 15px; height: 15px;"><use href="#icon-reset"></use></svg>
-          </button>
         </div>
+      </div>
+    </div>
 
+    <!-- 2. SCHEDULE MEETING & VIEW TODAY LIVE SUMMARY (2-COL ON WEB, STACKED ON MOBILE) -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-bottom: 14px;">
+
+      <!-- SCHEDULE MEETING -->
+      <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 16px;">
+        <div style="display: flex; align-items: flex-start; gap: 12px;">
+          <div style="width: 44px; height: 44px; border-radius: 12px; background: #ffe4e6; color: #e11d48; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <svg style="width: 22px; height: 22px;"><use href="#icon-calendar"></use></svg>
+          </div>
+          <div>
+            <div style="font-size: 11px; font-weight: 800; color: #e11d48; text-transform: uppercase; letter-spacing: 0.5px;">Schedule Meeting</div>
+            <div style="font-size: 15px; font-weight: 800; color: var(--text-main); margin-top: 2px;">Google Calendar Event</div>
+            <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Schedule directly on your calendar &amp; invite guests.</div>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button onclick="openScheduleCalModal()" class="btn btn-primary btn-sm" style="flex: 1; justify-content: center; padding: 9px 14px;">+ Schedule Meeting</button>
+          <button onclick="switchTab('calendar')" class="btn btn-secondary btn-sm" style="padding: 9px 14px;">Upcoming</button>
+        </div>
       </div>
 
-      <!-- Bottom Row: 2 Pills for Grace Time and Additional Minutes -->
-      <div style="display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 14px;">
-        <div style="display: grid; grid-template-columns: 1fr; gap: 10px;" id="quickBadgesGrid">
-          <div style="display: flex; align-items: center; gap: 12px; background: #fffbeb; border: 1px solid #fde68a; border-radius: var(--radius-md); padding: 10px 14px;">
-            <div style="width: 32px; height: 32px; border-radius: 50%; background: #fef3c7; display: flex; align-items: center; justify-content: center; color: #d97706; flex-shrink: 0;">
-              <svg style="width: 18px; height: 18px;"><use href="#icon-clock"></use></svg>
-            </div>
-            <div>
-              <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Current Grace Time Left (16th&rarr;15th):</div>
-              <div id="quickGraceLeft" style="font-size: 13px; font-weight: 800; color: #b45309;">300m remaining <span style="font-size: 11px; font-weight: 600; color: var(--text-muted);">(0m used)</span></div>
-            </div>
-          </div>
+      <!-- VIEW TODAY (LIVE SUMMARY) -->
+      <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 16px;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <div style="font-size: 11px; font-weight: 800; color: #4f46e5; text-transform: uppercase; letter-spacing: 0.5px;">View Today &mdash; Live Summary</div>
+          <span id="todayViewStatusBadge" class="badge-pill-soft" style="background: #dcfce7; color: #15803d; font-weight: 800; font-size: 11px; padding: 2px 10px;">Status: --</span>
+        </div>
 
-          <div style="display: flex; align-items: center; gap: 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: var(--radius-md); padding: 10px 14px;">
-            <div style="width: 32px; height: 32px; border-radius: 50%; background: #dcfce7; display: flex; align-items: center; justify-content: center; color: #16a34a; flex-shrink: 0;">
-              <svg style="width: 18px; height: 18px;"><use href="#icon-award"></use></svg>
-            </div>
-            <div>
-              <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Additional Minutes Earned (10h = 1 COFF):</div>
-              <div id="quickExtraEarned" style="font-size: 13px; font-weight: 800; color: #15803d;">+354m so far <span style="font-size: 11px; font-weight: 600; color: var(--text-muted);">(Need 246m more for 1 COFF)</span></div>
-            </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px;">
+          <div style="padding: 8px 10px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a;">
+            <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Grace Left</div>
+            <div id="quickGraceLeft" style="font-size: 13px; font-weight: 800; color: #b45309; margin-top: 1px;">300m remaining</div>
           </div>
+          <div style="padding: 8px 10px; border-radius: 10px; background: #f0fdf4; border: 1px solid #bbf7d0;">
+            <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Extra Hours</div>
+            <div id="quickExtraEarned" style="font-size: 13px; font-weight: 800; color: #15803d; margin-top: 1px;">+0m so far</div>
+          </div>
+          <div style="padding: 8px 10px; border-radius: 10px; background: #faf5ff; border: 1px solid #e9d5ff;">
+            <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Meetings</div>
+            <div id="todayViewMeetings" style="font-size: 13px; font-weight: 800; color: #7e22ce; margin-top: 1px;">0 Today</div>
+          </div>
+          <div style="padding: 8px 10px; border-radius: 10px; background: #f0f9ff; border: 1px solid #bae6fd;">
+            <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Tasks</div>
+            <div id="todayViewTasks" style="font-size: 13px; font-weight: 800; color: #0369a1; margin-top: 1px;">0 Tasks</div>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 2px;">
+          <span id="todayViewNextSlot" style="font-size: 12px; color: var(--text-muted);">Loading today's schedule...</span>
+          <button onclick="switchTab('calendar')" style="background: none; border: none; color: var(--primary); font-size: 12px; font-weight: 800; cursor: pointer; padding: 0;">View Schedule &rarr;</button>
         </div>
       </div>
 
     </div>
 
-    <!-- 6 PASTEL QUICK ACTION CARDS (EXACT MATCH TO IMAGE 1) -->
+    <!-- 3. QUICK TOOLS GRID (6 CARDS: LOG PAST PUNCH, RECORD MEETING, RECORD WORK, MARK LEAVE/OD, MARK HOLIDAY, VIEW PDF) -->
     <div class="quick-grid">
-      
-      <!-- 1. Log Past Punch -->
+
       <div onclick="openPastPunchModal()" class="action-card">
         <div class="action-icon-circle" style="background: #dbeafe; color: #2563eb;">
           <svg style="width: 20px; height: 20px;"><use href="#icon-history"></use></svg>
@@ -1196,18 +1212,16 @@
         </div>
       </div>
 
-      <!-- 2. Record Meeting -->
       <div onclick="openAddMeetingModal()" class="action-card">
         <div class="action-icon-circle" style="background: #f3e8ff; color: #9333ea;">
           <svg style="width: 20px; height: 20px;"><use href="#icon-video"></use></svg>
         </div>
         <div>
           <div style="font-weight: 800; font-size: 14px; color: var(--text-main);">Record Meeting</div>
-          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Date & time sync</div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Date &amp; time sync</div>
         </div>
       </div>
 
-      <!-- 3. Record Work -->
       <div onclick="openAddWorkModal()" class="action-card">
         <div class="action-icon-circle" style="background: #dcfce7; color: #16a34a;">
           <svg style="width: 20px; height: 20px;"><use href="#icon-check-square"></use></svg>
@@ -1218,7 +1232,6 @@
         </div>
       </div>
 
-      <!-- 4. Mark Leave / OD -->
       <div onclick="openMarkLeaveModal()" class="action-card">
         <div class="action-icon-circle" style="background: #fef3c7; color: #d97706;">
           <svg style="width: 20px; height: 20px;"><use href="#icon-file-text"></use></svg>
@@ -1229,7 +1242,6 @@
         </div>
       </div>
 
-      <!-- 5. Mark Holiday -->
       <div onclick="openMarkHolidayModal()" class="action-card">
         <div class="action-icon-circle" style="background: #e0f2fe; color: #0284c7;">
           <svg style="width: 20px; height: 20px;"><use href="#icon-palmtree"></use></svg>
@@ -1240,14 +1252,13 @@
         </div>
       </div>
 
-      <!-- 6. Schedule Meeting -->
-      <div onclick="openScheduleCalModal()" class="action-card">
+      <div onclick="downloadMonthlyPdf()" class="action-card">
         <div class="action-icon-circle" style="background: #ffe4e6; color: #e11d48;">
-          <svg style="width: 20px; height: 20px;"><use href="#icon-calendar"></use></svg>
+          <svg style="width: 20px; height: 20px;"><use href="#icon-file-down"></use></svg>
         </div>
         <div>
-          <div style="font-weight: 800; font-size: 14px; color: var(--text-main);">Schedule Meeting</div>
-          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Add to Google Calendar</div>
+          <div style="font-weight: 800; font-size: 14px; color: var(--text-main);">View PDF</div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Monthly B&amp;W diary</div>
         </div>
       </div>
 
@@ -2118,9 +2129,21 @@
       </div>
     </div>
 
-    <div id="calendarEventsContainer" style="display: flex; flex-direction: column; gap: 10px;">
-      <div class="card" style="text-align: center; padding: 32px; color: var(--text-muted);">
-        Click Refresh or open this tab to load upcoming Google Calendar events...
+    <div style="display: flex; flex-direction: column; gap: 16px;">
+      <div>
+        <div style="font-size: 12px; font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 8px;">Today's Schedule</div>
+        <div id="calendarTodayContainer" style="display: flex; flex-direction: column; gap: 10px;">
+          <div class="card" style="text-align: center; padding: 20px; color: var(--text-muted);">Loading today's events...</div>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size: 12px; font-weight: 800; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 8px;">Upcoming Events</div>
+        <div id="calendarEventsContainer" style="display: flex; flex-direction: column; gap: 10px;">
+          <div class="card" style="text-align: center; padding: 32px; color: var(--text-muted);">
+            Click Refresh or open this tab to load upcoming Google Calendar events...
+          </div>
+        </div>
       </div>
     </div>
 
@@ -3500,8 +3523,16 @@
         eEarnedEl.innerHTML = `+${earned}m earned &bull; Earned 1 COFF!`;
       } else {
         const needed = extra.thisMonthNeededForCoff || Math.max(0, 600 - earned);
-        eEarnedEl.innerHTML = `+${earned}m so far <span style="font-size: 11px; color: var(--text-muted); font-weight: 600;">(Need ${needed}m more for 1 COFF)</span>`;
+        eEarnedEl.innerHTML = `+${earned}m so far <span style="font-size: 11px; color: var(--text-muted); font-weight: 600;">(Need ${needed}m more)</span>`;
       }
+    }
+
+    // Update View Today status badge
+    const todayStBadge = document.getElementById('todayViewStatusBadge');
+    if (todayStBadge) {
+      const rec = res.todayRecord || {};
+      const st = (rec.status || '--').toUpperCase();
+      todayStBadge.innerText = `Status: ${st}`;
     }
 
     // Grace KPI Cards (Remaining in BIG FONT, Used in SMALL FONT per user request)
@@ -4651,6 +4682,30 @@
   // WORK DIARY: EXPAND/COLLAPSE DAY CARDS & MOBILE 2-LINE COMPACT ROWS
   // =========================================================================
   function renderTimeline(diaries) {
+    // Sync View Today Live Summary card with today's Work Diary data
+    try {
+      const todayISO = new Date().toISOString().split('T')[0];
+      const todayDiary = Array.isArray(diaries) ? diaries.find(d => d.date === todayISO) : null;
+      const mtgEl = document.getElementById('todayViewMeetings');
+      const tskEl = document.getElementById('todayViewTasks');
+      const nxtEl = document.getElementById('todayViewNextSlot');
+      if (todayDiary) {
+        const tl = todayDiary.timeline || [];
+        const mtgs = tl.filter(x => x.type === 'MEETING');
+        const tsks = tl.filter(x => x.type === 'CUSTOM_WORK');
+        if (mtgEl) mtgEl.innerText = `${mtgs.length} Today (${todayDiary.meetingDurationFormatted || '0m'})`;
+        if (tskEl) tskEl.innerText = `${tsks.length} Task${tsks.length === 1 ? '' : 's'}`;
+        if (nxtEl) {
+          const slots = tl.filter(x => x.type === 'MEETING' || x.type === 'CUSTOM_WORK').map(x => `${x.startTime} ${x.title}`);
+          nxtEl.innerText = slots.length ? `Today: ${slots.slice(0, 2).join(' · ')}` : 'No meetings or custom tasks logged today';
+        }
+      } else {
+        if (mtgEl) mtgEl.innerText = '0 Today';
+        if (tskEl) tskEl.innerText = '0 Tasks';
+        if (nxtEl) nxtEl.innerText = 'No meetings or custom tasks logged today';
+      }
+    } catch (eT) {}
+
     const c = document.getElementById('timelineContainer');
     c.innerHTML = '';
     if (!diaries || !diaries.length) {
@@ -4860,19 +4915,38 @@
       const outT = fmtTime(row.outTime) || '--';
       const st = (row.status || '').toUpperCase();
 
-      let badgeHtml = '';
-      if (st === 'P') badgeHtml = '<span class="badge-status badge-status-p">P</span>';
-      else if (st === 'PH' || st === 'HOLIDAY' || st === 'H') badgeHtml = '<span class="badge-status badge-status-ph">PH</span>';
-      else if (st === 'OD') badgeHtml = '<span class="badge-status badge-status-od">OD</span>';
-      else if (st === 'FNOD') badgeHtml = '<span class="badge-status badge-status-fnod">FNOD</span>';
-      else if (st === 'ANOD') badgeHtml = '<span class="badge-status badge-status-anod">ANOD</span>';
-      else if (st === 'A') badgeHtml = '<span class="badge-status badge-status-a">A</span>';
-      else if (st === 'CL') badgeHtml = '<span class="badge-status badge-status-cl">CL</span>';
-      else if (st === 'FNCL') badgeHtml = '<span class="badge-status badge-status-fncl">FNCL</span>';
-      else if (st === 'ANCL') badgeHtml = '<span class="badge-status badge-status-ancl">ANCL</span>';
-      else if (st === 'COFF') badgeHtml = '<span class="badge-status badge-status-coff">COFF</span>';
-      else if (st === '--' || !st) badgeHtml = '<span class="badge-pill-soft" style="background: var(--bg-card-subtle); color: var(--text-muted); font-size: 11px;">--</span>';
-      else badgeHtml = `<span class="badge-pill-soft" style="background: var(--bg-card-subtle); color: var(--text-main); font-weight: 700;">${st}</span>`;
+      // Two Status Blocks (FN & AN) in Table View (Calendar Grid remains unchanged)
+      const makeBadge = (code) => {
+        if (code === 'P') return '<span class="badge-status badge-status-p">P</span>';
+        if (code === 'PH' || code === 'HOLIDAY' || code === 'H') return '<span class="badge-status badge-status-ph">PH</span>';
+        if (code === 'OD') return '<span class="badge-status badge-status-od">OD</span>';
+        if (code === 'A') return '<span class="badge-status badge-status-a">A</span>';
+        if (code === 'CL') return '<span class="badge-status badge-status-cl">CL</span>';
+        if (code === 'COFF') return '<span class="badge-status badge-status-coff">COFF</span>';
+        if (code === '--' || !code) return '<span class="badge-pill-soft" style="background: var(--bg-card-subtle); color: var(--text-muted); font-size: 11px;">--</span>';
+        return `<span class="badge-pill-soft" style="background: var(--bg-card-subtle); color: var(--text-main); font-weight: 700;">${code}</span>`;
+      };
+
+      let fnSt = st, anSt = st;
+      if (st === 'FNCL') { fnSt = 'CL'; anSt = 'P'; }
+      else if (st === 'ANCL') { fnSt = 'P'; anSt = 'CL'; }
+      else if (st === 'FNOD') { fnSt = 'OD'; anSt = 'P'; }
+      else if (st === 'ANOD') { fnSt = 'P'; anSt = 'OD'; }
+      else if (st === 'FNH') { fnSt = 'PH'; anSt = 'P'; }
+      else if (st === 'ANH') { fnSt = 'P'; anSt = 'PH'; }
+
+      const badgeHtml = `
+        <div style="display: inline-flex; align-items: center; gap: 4px;">
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 1px;">
+            <span style="font-size: 9px; font-weight: 700; color: var(--text-muted); line-height: 1;">FN</span>
+            ${makeBadge(fnSt)}
+          </div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 1px;">
+            <span style="font-size: 9px; font-weight: 700; color: var(--text-muted); line-height: 1;">AN</span>
+            ${makeBadge(anSt)}
+          </div>
+        </div>
+      `;
 
       // 1. Formatted Working Hours (never '--' when punch in & out exist!)
       let workHoursDisplay = '--';
@@ -5500,6 +5574,29 @@
     }
   }
 
+  function setFormSubmitBusy_(formEl, busyText) {
+    const btn = formEl ? formEl.querySelector('button[type="submit"]') : null;
+    if (!btn) return () => {};
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.style.opacity = '0.75';
+    btn.innerHTML = `<span class="spin" style="display:inline-block;">⏳</span> <span>${busyText || 'Saving...'}</span>`;
+    return () => {
+      btn.disabled = false;
+      btn.style.opacity = '1';
+      btn.innerHTML = orig;
+    };
+  }
+
+  function setRecalcStatus_(active, label) {
+    const spinner = document.getElementById('loadSpinnerIcon');
+    const loadText = document.getElementById('globalLoadText');
+    const cacheEl = document.getElementById('globalCacheStatus');
+    if (spinner) spinner.classList.toggle('spin', !!active);
+    if (loadText) loadText.innerText = active ? (label || 'Recalculating...') : 'Sync';
+    if (cacheEl && active) cacheEl.innerText = label || 'Recalculating & Syncing...';
+  }
+
   async function handleSavePastPunch(e) {
     e.preventDefault();
     const d = document.getElementById('pastPunchDate').value;
@@ -5508,16 +5605,21 @@
     const st = document.getElementById('pastPunchStatus').value;
     const rem = document.getElementById('pastPunchRemarks').value;
 
+    const restoreBtn = setFormSubmitBusy_(e.target, 'Saving...');
     try {
       const res = await callApi('apiLogPastPunch', state.token, d, inT, outT, st, rem);
       if (res && res.ok) {
         closeModal('modalPastPunch');
-        loadFullData();
+        invalidateClientCacheForDate_(d);
+        setRecalcStatus_(true, 'Recalculating...');
+        loadFullData(true);
       } else {
-        alert((res && res.message) ? res.message : 'Punch saved');
+        alert((res && (res.error || res.message)) ? (res.error || res.message) : 'Could not save punch');
       }
     } catch (err) {
       alert('Save past punch error');
+    } finally {
+      restoreBtn();
     }
   }
 
@@ -5582,11 +5684,18 @@
 
   async function deleteAttendanceEntry(dateStr) {
     if (!confirm(`Are you sure you want to delete attendance record for ${dateStr}?`)) return;
+    setRecalcStatus_(true, 'Deleting & Reworking...');
     try {
       const res = await callApi('apiDeleteEntry', state.token, state.activePen, dateStr);
-      if (res && res.ok) loadFullData();
-      else alert((res && res.message) ? res.message : 'Entry deleted');
+      if (res && res.ok) {
+        invalidateClientCacheForDate_(dateStr);
+        loadFullData(true);
+      } else {
+        setRecalcStatus_(false);
+        alert((res && (res.error || res.message)) ? (res.error || res.message) : 'Could not delete entry');
+      }
     } catch (e) {
+      setRecalcStatus_(false);
       alert('Delete error');
     }
   }
@@ -5645,6 +5754,7 @@
       remarks: document.getElementById('meetingRemarks').value
     };
 
+    const restoreBtn = setFormSubmitBusy_(e.target, 'Saving...');
     try {
       const res = editId 
         ? await callApi('apiUpdateMeeting', state.token, editId, data)
@@ -5653,25 +5763,32 @@
       if (res && res.ok) {
         closeModal('modalMeeting');
         invalidateClientCacheForDate_(data.date);
+        setRecalcStatus_(true, 'Recalculating...');
         loadFullData(true);
       } else {
         alert((res && (res.error || res.message)) ? (res.error || res.message) : 'Could not save meeting. Please check the time and try again.');
       }
     } catch (err) {
       alert('Save meeting error');
+    } finally {
+      restoreBtn();
     }
   }
 
   async function handleDeleteMeeting(id) {
     if (!confirm('Are you sure you want to delete this meeting?')) return;
+    setRecalcStatus_(true, 'Deleting & Reworking...');
     try {
       const res = await callApi('apiDeleteMeeting', state.token, id);
       if (res && res.ok) {
         invalidateClientCacheForDate_(res.deletedDate);
         loadFullData(true);
+      } else {
+        setRecalcStatus_(false);
+        alert((res && (res.error || res.message)) ? (res.error || res.message) : 'Could not delete meeting');
       }
-      else alert((res && res.message) ? res.message : 'Meeting deleted');
     } catch (e) {
+      setRecalcStatus_(false);
       alert('Delete meeting error');
     }
   }
@@ -5710,6 +5827,7 @@
       details: document.getElementById('workDetails').value
     };
 
+    const restoreBtn = setFormSubmitBusy_(e.target, 'Saving...');
     try {
       const res = editId 
         ? await callApi('apiUpdateWorkTask', state.token, editId, data)
@@ -5718,25 +5836,32 @@
       if (res && res.ok) {
         closeModal('modalWork');
         invalidateClientCacheForDate_(data.date);
+        setRecalcStatus_(true, 'Recalculating...');
         loadFullData(true);
       } else {
         alert((res && (res.error || res.message)) ? (res.error || res.message) : 'Could not save work task. Please check the time and try again.');
       }
     } catch (err) {
       alert('Save work error');
+    } finally {
+      restoreBtn();
     }
   }
 
   async function handleDeleteWorkTask(id) {
     if (!confirm('Are you sure you want to delete this work task?')) return;
+    setRecalcStatus_(true, 'Deleting & Reworking...');
     try {
       const res = await callApi('apiDeleteWorkTask', state.token, id);
       if (res && res.ok) {
         invalidateClientCacheForDate_(res.deletedDate);
         loadFullData(true);
+      } else {
+        setRecalcStatus_(false);
+        alert((res && (res.error || res.message)) ? (res.error || res.message) : 'Could not delete task');
       }
-      else alert((res && res.message) ? res.message : 'Task deleted');
     } catch (e) {
+      setRecalcStatus_(false);
       alert('Delete work task error');
     }
   }
@@ -6412,24 +6537,19 @@
   }
 
   function renderUpcomingCalendarEvents(events) {
+    const todayContainer = document.getElementById('calendarTodayContainer');
     const container = document.getElementById('calendarEventsContainer');
     if (!container) return;
 
-    if (!events || events.length === 0) {
-      container.innerHTML = `
-        <div class="card" style="text-align: center; padding: 36px; color: var(--text-muted);">
-          <div style="font-size: 14px; font-weight: 700; margin-bottom: 6px;">No upcoming events found</div>
-          <div style="font-size: 12px;">Click <strong>+ Schedule Meeting</strong> to add an event to your Google Calendar.</div>
-        </div>
-      `;
-      return;
-    }
+    const now = new Date();
+    const todayYMD = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayEvents = (events || []).filter(ev => ev.date === todayYMD);
+    const upcomingEvents = (events || []).filter(ev => ev.date > todayYMD);
 
-    container.innerHTML = '';
-    events.forEach(ev => {
+    const buildEventCard = (ev, isToday) => {
       const card = document.createElement('div');
       card.className = 'card';
-      card.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; border-left: 4px solid var(--primary); padding: 14px 16px;';
+      card.style.cssText = `display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; border-left: 4px solid ${isToday ? '#10b981' : 'var(--primary)'}; padding: 14px 16px;`;
 
       const timeStr = ev.isAllDay ? 'All Day' : `${ev.startTime} – ${ev.endTime}`;
       const locHtml = ev.location ? `<span style="font-size: 11px; color: var(--text-secondary); background: var(--bg-card-subtle); padding: 2px 8px; border-radius: 6px;">📍 ${ev.location}</span>` : '';
@@ -6437,8 +6557,8 @@
 
       card.innerHTML = `
         <div style="display: flex; align-items: flex-start; gap: 14px; flex: 1; min-width: 240px;">
-          <div style="min-width: 82px; text-align: center; background: var(--primary-subtle); border-radius: 10px; padding: 8px 10px;">
-            <div style="font-size: 11px; font-weight: 800; color: var(--primary); text-transform: uppercase;">${ev.dayName || ''}</div>
+          <div style="min-width: 82px; text-align: center; background: ${isToday ? '#ecfdf5' : 'var(--primary-subtle)'}; border-radius: 10px; padding: 8px 10px;">
+            <div style="font-size: 11px; font-weight: 800; color: ${isToday ? '#059669' : 'var(--primary)'}; text-transform: uppercase;">${isToday ? 'TODAY' : (ev.dayName || '')}</div>
             <div style="font-size: 13px; font-weight: 900; color: var(--text-main);">${ev.date}</div>
           </div>
           <div>
@@ -6460,8 +6580,29 @@
           </button>
         </div>
       `;
-      container.appendChild(card);
-    });
+      return card;
+    };
+
+    if (todayContainer) {
+      if (todayEvents.length === 0) {
+        todayContainer.innerHTML = '<div class="card" style="text-align: center; padding: 20px; color: var(--text-muted); font-size: 13px;">No calendar events scheduled for today.</div>';
+      } else {
+        todayContainer.innerHTML = '';
+        todayEvents.forEach(ev => todayContainer.appendChild(buildEventCard(ev, true)));
+      }
+    }
+
+    if (upcomingEvents.length === 0) {
+      container.innerHTML = `
+        <div class="card" style="text-align: center; padding: 36px; color: var(--text-muted);">
+          <div style="font-size: 14px; font-weight: 700; margin-bottom: 6px;">No upcoming events found</div>
+          <div style="font-size: 12px;">Click <strong>+ Schedule Meeting</strong> to add an event to your Google Calendar.</div>
+        </div>
+      `;
+    } else {
+      container.innerHTML = '';
+      upcomingEvents.forEach(ev => container.appendChild(buildEventCard(ev, false)));
+    }
   }
 
   function openScheduleCalModal() {
