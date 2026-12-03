@@ -4487,6 +4487,10 @@
     const year = parseInt(state.activeYear, 10) || new Date().getFullYear();
     const month = parseInt(state.activeMonthNumber, 10) || (new Date().getMonth() + 1);
     const daysInMonth = new Date(year, month, 0).getDate();
+    const now = new Date();
+    const isCurrentMonth = (year === now.getFullYear() && month === (now.getMonth() + 1));
+    const isFutureMonth = (year > now.getFullYear() || (year === now.getFullYear() && month > (now.getMonth() + 1)));
+    const maxDayToPlot = isFutureMonth ? 0 : (isCurrentMonth ? now.getDate() : daysInMonth);
 
     // Map diaries and state.days by day number
     const diaryMap = {};
@@ -4510,7 +4514,7 @@
     });
 
     const daysData = [];
-    for (let day = 1; day <= daysInMonth; day++) {
+    for (let day = 1; day <= maxDayToPlot; day++) {
       const dateObj = new Date(year, month - 1, day);
       const isSunday = (dateObj.getDay() === 0);
       const isSecondSat = (dateObj.getDay() === 6 && day >= 8 && day <= 14);
@@ -5161,6 +5165,10 @@
     const year = parseInt(state.activeYear, 10) || new Date().getFullYear();
     const month = parseInt(state.activeMonthNumber, 10) || (new Date().getMonth() + 1);
     const daysInMonth = new Date(year, month, 0).getDate();
+    const now = new Date();
+    const isCurrentMonth = (year === now.getFullYear() && month === (now.getMonth() + 1));
+    const isFutureMonth = (year > now.getFullYear() || (year === now.getFullYear() && month > (now.getMonth() + 1)));
+    const maxDayToPlot = isFutureMonth ? 0 : (isCurrentMonth ? now.getDate() : daysInMonth);
     const firstDayIndex = new Date(year, month - 1, 1).getDay(); // 0 = Sun, 1 = Mon ...
     const startOffset = (firstDayIndex + 6) % 7; // Monday = 0, Sunday = 6
 
