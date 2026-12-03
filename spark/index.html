@@ -2978,11 +2978,14 @@
     state.activeYear = y;
     state.activeMonthNumber = m;
     state.activeMonth = `${y}-${m}`;
+    state.registerMonthNumber = m;
 
     const selY = document.getElementById('selYear');
     const selM = document.getElementById('selMonth');
+    const selRegM = document.getElementById('selRegMonth');
     if (selY) selY.value = y;
     if (selM) selM.value = m;
+    if (selRegM) selRegM.value = m;
     updateDashboardViewTitle();
   }
 
@@ -3005,6 +3008,8 @@
     state.activeMonthNumber = val;
     state.activeMonth = `${state.activeYear}-${val}`;
     state.registerMonthNumber = val;
+    const selRegM = document.getElementById('selRegMonth');
+    if (selRegM) selRegM.value = val;
     state.days = [];
     state.workDiary = null;
     updateDashboardViewTitle();
