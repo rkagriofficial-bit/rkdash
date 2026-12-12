@@ -1050,7 +1050,7 @@
         <span>Schedule</span>
       </button>
       <button onclick="switchTab('tasks')" id="navTabTasks" class="nav-pill">
-        <svg style="width: 15px; height: 15px;"><use href="#icon-check"></use></svg>
+        <svg style="width: 15px; height: 15px;"><use href="#icon-check-square"></use></svg>
         <span>My Tasks</span>
       </button>
     </nav>
@@ -1148,26 +1148,8 @@
       </div>
     </div>
 
-    <!-- 2. SCHEDULE MEETING & VIEW TODAY LIVE SUMMARY (2-COL ON WEB, STACKED ON MOBILE) -->
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-bottom: 14px;">
-
-      <!-- SCHEDULE MEETING -->
-      <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 16px;">
-        <div style="display: flex; align-items: flex-start; gap: 12px;">
-          <div style="width: 44px; height: 44px; border-radius: 12px; background: #ffe4e6; color: #e11d48; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-            <svg style="width: 22px; height: 22px;"><use href="#icon-calendar"></use></svg>
-          </div>
-          <div>
-            <div style="font-size: 11px; font-weight: 800; color: #e11d48; text-transform: uppercase; letter-spacing: 0.5px;">Schedule Meeting</div>
-            <div style="font-size: 15px; font-weight: 800; color: var(--text-main); margin-top: 2px;">Google Calendar Event</div>
-            <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Schedule directly on your calendar &amp; invite guests.</div>
-          </div>
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <button onclick="openScheduleCalModal()" class="btn btn-primary btn-sm" style="flex: 1; justify-content: center; padding: 9px 14px;">+ Schedule Meeting</button>
-          <button onclick="switchTab('calendar')" class="btn btn-secondary btn-sm" style="padding: 9px 14px;">Upcoming</button>
-        </div>
-      </div>
+    <!-- 2. VIEW TODAY LIVE SUMMARY (FULL WIDTH) -->
+    <div style="margin-bottom: 14px;">
 
       <!-- VIEW TODAY (LIVE SUMMARY) -->
       <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 16px;">
@@ -2184,7 +2166,7 @@
     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
       <div>
         <h2 style="font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px; margin: 0;">
-          <svg style="width: 18px; height: 18px; color: var(--primary);"><use href="#icon-check"></use></svg>
+          <svg style="width: 18px; height: 18px; color: var(--primary);"><use href="#icon-check-square"></use></svg>
           <span>My Tasks &mdash; Google Tasks Planner</span>
         </h2>
         <div id="tasksTabSub" style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">4-Level Priority Management (Level 1, Level 2, Intermediate, Long Term)</div>
@@ -2196,7 +2178,7 @@
           <span>Refresh</span>
         </button>
         <button onclick="openGTaskModal()" class="btn btn-primary btn-sm">
-          <svg style="width: 14px; height: 14px;"><use href="#icon-check"></use></svg>
+          <svg style="width: 14px; height: 14px;"><use href="#icon-check-square"></use></svg>
           <span>+ Add Task</span>
         </button>
       </div>
@@ -6899,6 +6881,35 @@
     return items;
   }
 
+  function getGTaskDueBadge_(dueStr, completed) {
+    if (completed || !dueStr) return '';
+    const now = new Date();
+    const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    if (dueStr < todayISO) {
+      return '<span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: #fef2f2; color: #dc2626; border: 1px solid #fecaca;">OVERDUE</span>';
+    }
+    if (dueStr === todayISO) {
+      return '<span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: #fffbeb; color: #d97706; border: 1px solid #fde68a;">DUE TODAY</span>';
+    }
+    return '';
+  }
+
+  function logGTaskToWorkDiary(encodedId) {
+    const id = decodeURIComponent(encodedId);
+    const t = Array.isArray(state.googleTasks) ? state.googleTasks.find(x => x.id === id) : null;
+    if (!t) return;
+    const now = new Date();
+    const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    document.getElementById('modalWorkTitle').innerText = 'Log Completed Task to Work Diary';
+    document.getElementById('workEditId').value = '';
+    document.getElementById('workDate').value = todayISO;
+    document.getElementById('workStartTime').value = '10:30';
+    document.getElementById('workEndTime').value = '11:30';
+    document.getElementById('workTitle').value = t.title || '';
+    document.getElementById('workDetails').value = t.notes || '';
+    openModal('modalWork');
+  }
+
   function renderQuickCombinedToday() {
     const listEl = document.getElementById('quickCombinedList');
     const subEl = document.getElementById('quickCombinedSub');
@@ -6923,7 +6934,7 @@
     }
 
     const meetingHtml = meetings.map(m => `
-      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 3px solid #7e22ce;">
+      <div onclick="switchTab('calendar')" style="cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 3px solid #7e22ce;" title="Open in Schedule">
         <div style="min-width: 0;">
           <div style="font-size: 13px; font-weight: 800; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${m.title}</div>
           <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">🕒 ${m.time}${m.location ? ` · 📍 ${m.location}` : ''}</div>
@@ -6934,13 +6945,17 @@
 
     const taskHtml = openTasks.map(t => {
       const st = GTASK_PRIORITY_STYLE[t.priority] || GTASK_PRIORITY_STYLE['Intermediate'];
+      const dueBadge = getGTaskDueBadge_(t.due, t.completed);
       return `
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 3px solid ${st.border};">
+        <div onclick="switchTab('tasks')" style="cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 3px solid ${st.border};" title="Open in My Tasks">
           <div style="min-width: 0;">
             <div style="font-size: 13px; font-weight: 800; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${t.title}</div>
             ${t.due ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">📅 Due ${t.due}</div>` : ''}
           </div>
-          <span style="font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: ${st.bg}; color: ${st.color}; white-space: nowrap;">${t.priority}</span>
+          <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+            ${dueBadge}
+            <span style="font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: ${st.bg}; color: ${st.color}; white-space: nowrap;">${t.priority}</span>
+          </div>
         </div>
       `;
     }).join('');
@@ -7035,20 +7050,26 @@
     tabListEl.innerHTML = rows.map(t => {
       const st = GTASK_PRIORITY_STYLE[t.priority] || GTASK_PRIORITY_STYLE['Intermediate'];
       const escId = encodeURIComponent(t.id);
+      const dueBadge = getGTaskDueBadge_(t.due, t.completed);
+      const logDiaryBtn = t.completed
+        ? `<button onclick="logGTaskToWorkDiary('${escId}')" class="btn btn-secondary btn-sm" style="color: #059669; border-color: #a7f3d0; background: #ecfdf5;" title="Log Completed Task to Work Diary">+ Log to Diary</button>`
+        : '';
       return `
-        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 4px solid ${st.border}; opacity: ${t.completed ? '0.6' : '1'};">
+        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 4px solid ${st.border}; opacity: ${t.completed ? '0.72' : '1'};">
           <div style="display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 0;">
             <input type="checkbox" ${t.completed ? 'checked' : ''} onchange="toggleGTaskStatus('${escId}', this.checked)" style="margin-top: 3px; width: 16px; height: 16px; cursor: pointer;">
             <div style="min-width: 0; flex: 1;">
               <div style="font-size: 14px; font-weight: 800; color: var(--text-main); text-decoration: ${t.completed ? 'line-through' : 'none'};">${t.title}</div>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px;">
                 <span style="font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: ${st.bg}; color: ${st.color};">${t.priority}</span>
+                ${dueBadge}
                 ${t.due ? `<span style="font-size: 11px; font-weight: 700; color: var(--text-muted);">📅 ${t.due}</span>` : ''}
               </div>
               ${t.notes ? `<div style="font-size: 12px; color: var(--text-muted); margin-top: 4px; white-space: pre-wrap;">${t.notes}</div>` : ''}
             </div>
           </div>
-          <div style="display: flex; align-items: center; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            ${logDiaryBtn}
             <button onclick="openGTaskModal('${escId}')" class="btn btn-secondary btn-sm" title="Edit Task">
               <svg style="width: 13px; height: 13px;"><use href="#icon-edit"></use></svg>
               <span>Edit</span>
