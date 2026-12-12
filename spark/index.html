@@ -6554,6 +6554,7 @@
   state.calendarEvents = null;
 
   async function loadUpcomingCalendarEvents(forceRefresh) {
+    const todayContainer = document.getElementById('calendarTodayContainer');
     const container = document.getElementById('calendarEventsContainer');
     if (!container) return;
 
@@ -6562,6 +6563,9 @@
       return;
     }
 
+    if (todayContainer) {
+      todayContainer.innerHTML = '<div class="card" style="text-align: center; padding: 24px; color: var(--text-muted);">Loading today\'s events...</div>';
+    }
     container.innerHTML = '<div class="card" style="text-align: center; padding: 32px; color: var(--text-muted);">Loading upcoming Google Calendar events...</div>';
     const daysAhead = document.getElementById('calDaysAhead') ? document.getElementById('calDaysAhead').value : '60';
 
@@ -6575,10 +6579,18 @@
         }
         renderUpcomingCalendarEvents(state.calendarEvents);
       } else {
-        container.innerHTML = `<div class="card" style="text-align: center; padding: 24px; color: var(--danger);">${(res && res.error) ? res.error : 'Failed to load calendar events.'}</div>`;
+        const errMsg = (res && res.error) ? res.error : 'Failed to load calendar events.';
+        if (todayContainer) {
+          todayContainer.innerHTML = `<div class="card" style="text-align: center; padding: 20px; color: var(--danger);">${errMsg}</div>`;
+        }
+        container.innerHTML = `<div class="card" style="text-align: center; padding: 24px; color: var(--danger);">${errMsg}</div>`;
       }
     } catch (err) {
-      container.innerHTML = `<div class="card" style="text-align: center; padding: 24px; color: var(--danger);">Error loading calendar: ${err.message || err}</div>`;
+      const errMsg = `Error loading calendar: ${err.message || err}`;
+      if (todayContainer) {
+        todayContainer.innerHTML = `<div class="card" style="text-align: center; padding: 20px; color: var(--danger);">${errMsg}</div>`;
+      }
+      container.innerHTML = `<div class="card" style="text-align: center; padding: 24px; color: var(--danger);">${errMsg}</div>`;
     }
   }
 
