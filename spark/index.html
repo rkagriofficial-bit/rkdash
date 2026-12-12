@@ -2452,11 +2452,11 @@
 
       <div class="form-group">
         <label class="form-label">Reason / Remarks</label>
-        <input type="text" id="leaveReason" class="form-input" placeholder="e.g. Personal affair / Training session at IMG" required>
+        <input type="text" id="leaveReason" class="form-input" placeholder="e.g. Personal affair / Earned Leave / Training">
       </div>
       <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px;">
         <button type="button" onclick="closeModal('modalLeave')" class="btn btn-secondary">Cancel</button>
-        <button type="submit" class="btn btn-primary">Submit Leave / OD</button>
+        <button type="submit" id="btnSubmitLeave" class="btn btn-primary">Submit Leave / OD</button>
       </div>
     </form>
   </div>
@@ -5934,10 +5934,14 @@
     const stVal = document.getElementById('leaveStatus').value;
     const sDate = document.getElementById('leaveStartDate').value;
     const eDate = document.getElementById('leaveEndDate').value || sDate;
-    const reason = document.getElementById('leaveReason').value.trim();
+    const rawReason = document.getElementById('leaveReason').value.trim();
+    const reason = rawReason || stVal;
     const isOdType = ['OD', 'FNOD', 'ANOD'].includes(stVal);
     const inT = isOdType ? (document.getElementById('odInTime')?.value || '') : '';
     const outT = isOdType ? (document.getElementById('odOutTime')?.value || '') : '';
+    const btn = document.getElementById('btnSubmitLeave');
+    const origBtnText = btn ? btn.innerText : 'Submit Leave / OD';
+    if (btn) { btn.disabled = true; btn.innerText = 'Saving...'; }
 
     const entry = {
       status: stVal,
@@ -5951,8 +5955,6 @@
     };
 
     // 1. INSTANT OPTIMISTIC UI UPDATE (< 20ms)
-    closeModal('modalLeave');
-
     if (sDate && state.days && Array.isArray(state.days)) {
       const startD = new Date(sDate + 'T12:00:00');
       const endD = new Date(eDate + 'T12:00:00');
@@ -5994,21 +5996,24 @@
       renderAttendanceTable(state.days);
     }
 
-    // 2. ASYNC BACKGROUND PERSISTENCE & PARALLEL SILENT SYNC
+    // 2. BATCH PERSISTENCE TO SUPABASE
     try {
       const res = await callApi('apiUpsertEntry', state.token, entry);
       if (res && res.ok) {
+        closeModal('modalLeave');
         state.yearlyData = null;
         state.leaveRegister = null;
         state.odRegister = null;
         await loadFullData(true);
+        if (state.registerSubTab === 'od') renderOdRegister();
+        else renderLeaveRegister();
       } else {
         alert((res && res.error) ? res.error : 'Failed to save Leave / OD.');
-        loadFullData(true);
       }
     } catch (err) {
       alert('Error saving Leave / OD: ' + (err.message || err));
-      loadFullData(true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerText = origBtnText; }
     }
   }
 
@@ -6571,27 +6576,49 @@
     const container = document.getElementById('calendarEventsContainer');
     if (!container) return;
 
+    const calCacheKey = 'spark_cal_cache_v1';
+    if (!forceRefresh && !Array.isArray(state.calendarEvents)) {
+      try {
+        const cached = JSON.parse(localStorage.getItem(calCacheKey) || 'null');
+        if (cached && Array.isArray(cached.events)) {
+          state.calendarEvents = cached.events;
+          const sub = document.getElementById('calendarNameSubtitle');
+          if (sub && cached.calendarName) {
+            sub.innerText = `Calendar: ${cached.calendarName} • ${state.calendarEvents.length} upcoming event(s)`;
+          }
+          renderUpcomingCalendarEvents(state.calendarEvents);
+          // Silently refresh from GAS in the background
+          forceRefresh = true;
+        }
+      } catch (eC) {}
+    }
+
     if (!forceRefresh && Array.isArray(state.calendarEvents)) {
       renderUpcomingCalendarEvents(state.calendarEvents);
       return;
     }
 
-    if (todayContainer) {
-      todayContainer.innerHTML = '<div class="card" style="text-align: center; padding: 24px; color: var(--text-muted);">Loading today\'s events...</div>';
+    if (!Array.isArray(state.calendarEvents)) {
+      if (todayContainer) {
+        todayContainer.innerHTML = '<div class="card" style="text-align: center; padding: 24px; color: var(--text-muted);">Loading today\'s events...</div>';
+      }
+      container.innerHTML = '<div class="card" style="text-align: center; padding: 32px; color: var(--text-muted);">Loading upcoming Google Calendar events...</div>';
     }
-    container.innerHTML = '<div class="card" style="text-align: center; padding: 32px; color: var(--text-muted);">Loading upcoming Google Calendar events...</div>';
     const daysAhead = document.getElementById('calDaysAhead') ? document.getElementById('calDaysAhead').value : '60';
 
     try {
       const res = await callApi('apiGetUpcomingCalendarEvents', state.token, daysAhead);
       if (res && res.ok) {
         state.calendarEvents = res.events || [];
+        try {
+          localStorage.setItem(calCacheKey, JSON.stringify({ calendarName: res.calendarName || 'Primary Calendar', events: state.calendarEvents, ts: Date.now() }));
+        } catch (eS) {}
         const sub = document.getElementById('calendarNameSubtitle');
         if (sub && res.calendarName) {
           sub.innerText = `Calendar: ${res.calendarName} • ${state.calendarEvents.length} upcoming event(s)`;
         }
         renderUpcomingCalendarEvents(state.calendarEvents);
-      } else {
+      } else if (!Array.isArray(state.calendarEvents)) {
         const errMsg = (res && res.error) ? res.error : 'Failed to load calendar events.';
         if (todayContainer) {
           todayContainer.innerHTML = `<div class="card" style="text-align: center; padding: 20px; color: var(--danger);">${errMsg}</div>`;
@@ -6599,11 +6626,13 @@
         container.innerHTML = `<div class="card" style="text-align: center; padding: 24px; color: var(--danger);">${errMsg}</div>`;
       }
     } catch (err) {
-      const errMsg = `Error loading calendar: ${err.message || err}`;
-      if (todayContainer) {
-        todayContainer.innerHTML = `<div class="card" style="text-align: center; padding: 20px; color: var(--danger);">${errMsg}</div>`;
+      if (!Array.isArray(state.calendarEvents)) {
+        const errMsg = `Error loading calendar: ${err.message || err}`;
+        if (todayContainer) {
+          todayContainer.innerHTML = `<div class="card" style="text-align: center; padding: 20px; color: var(--danger);">${errMsg}</div>`;
+        }
+        container.innerHTML = `<div class="card" style="text-align: center; padding: 24px; color: var(--danger);">${errMsg}</div>`;
       }
-      container.innerHTML = `<div class="card" style="text-align: center; padding: 24px; color: var(--danger);">${errMsg}</div>`;
     }
   }
 
@@ -7214,12 +7243,36 @@
         const sD = new Date(sIso + 'T12:00:00');
         const eD = new Date(eIso + 'T12:00:00');
         if (eD < sD) return { ok: false, error: 'End date cannot be before start date.' };
-        let lastRes = { ok: true };
+        let status = String(entry.status || 'P').toUpperCase().trim();
+        if (status === 'L') status = 'CL';
+        const inTime = sbNormTime_(entry.inTime);
+        const outTime = sbNormTime_(entry.outTime);
+        let wh = '';
+        if (inTime && outTime && !['OD', 'FNOD', 'ANOD'].includes(status)) {
+          const diff = sbTimeToMins_(outTime) - sbTimeToMins_(inTime);
+          if (diff >= 0) wh = sbMinsToHMS_(diff);
+        }
+        let finalRemarks = String(remarksVal || '').trim();
+        if (['OD', 'FNOD', 'ANOD'].includes(status) && !finalRemarks) finalRemarks = 'Duty Day';
+        const batchRows = [];
         for (let cur = new Date(sD); cur <= eD; cur.setDate(cur.getDate() + 1)) {
           const curIso = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
-          lastRes = await writeAttendance(pen, curIso, entry.inTime, entry.outTime, entry.status, remarksVal);
+          batchRows.push({
+            pen: String(pen),
+            att_date: curIso,
+            date_str: sbIsoToDMY_(curIso),
+            in_time: inTime,
+            out_time: outTime,
+            status,
+            working_hours: wh,
+            late_mins: sbLateMins_(status, inTime, outTime),
+            extra_mins: sbExtraMins_(status, inTime, outTime),
+            remarks: finalRemarks,
+            updated_at: new Date().toISOString()
+          });
         }
-        return lastRes;
+        await sbUpsert_('attendance_logs', batchRows, 'pen,att_date');
+        return { ok: true, count: batchRows.length, status, date: sbIsoToDMY_(sIso) };
       }
       return await writeAttendance(pen, entry.date, entry.inTime, entry.outTime, entry.status, remarksVal);
     }
@@ -7348,7 +7401,7 @@
         const em = Number(r.extra_mins) || sbExtraMins_(st, r.in_time, r.out_time);
         extrasPerMonth[mk] = (extrasPerMonth[mk] || 0) + em;
 
-        if (['CL', 'FNCL', 'ANCL', 'COFF', 'RH', 'EL', 'ML'].includes(st)) {
+        if (['CL', 'FNCL', 'ANCL', 'COFF', 'RH', 'EL', 'CML', 'ML'].includes(st)) {
           leaveRegister.push({ date: r.date_str, dayName: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(r.att_date + 'T12:00:00').getDay()], type: st, duration: ['FNCL','ANCL'].includes(st) ? 'Half Day (0.5)' : 'Full Day (1.0)', remarks: r.remarks || st });
         }
         if (['OD', 'FNOD', 'ANOD'].includes(st)) {
