@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>SPARK Portal | Attendance & Work Diary</title>
+  <title>My Sparks | Attendance & Work Diary</title>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="SPARK">
-  <meta name="application-name" content="SPARK Portal">
+  <meta name="application-name" content="My Sparks">
   <meta name="theme-color" content="#2563eb">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="https://img.icons8.com/fluency/192/flash-on.png">
@@ -956,7 +956,7 @@
           <svg style="width: 18px; height: 18px;"><use href="#icon-lightning"></use></svg>
         </div>
         <div style="min-width: 0;">
-          <div class="header-brand-title">SPARK Portal</div>
+          <div class="header-brand-title">My Sparks</div>
           <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;" id="headerUserSubtitle">Rajesh Krishnan R K &bull; ADMIN</div>
         </div>
       </div>
@@ -1027,7 +1027,7 @@
     <nav class="nav-tabs">
       <button onclick="switchTab('quick')" id="navTabQuick" class="nav-pill active">
         <svg style="width: 15px; height: 15px;"><use href="#icon-lightning"></use></svg>
-        <span>Quick Actions</span>
+        <span>My Day</span>
       </button>
       <button onclick="switchTab('dash')" id="navTabDash" class="nav-pill">
         <svg style="width: 15px; height: 15px;"><use href="#icon-pie"></use></svg>
@@ -1048,6 +1048,10 @@
       <button onclick="switchTab('calendar')" id="navTabCalendar" class="nav-pill">
         <svg style="width: 15px; height: 15px;"><use href="#icon-video"></use></svg>
         <span>Schedule</span>
+      </button>
+      <button onclick="switchTab('tasks')" id="navTabTasks" class="nav-pill">
+        <svg style="width: 15px; height: 15px;"><use href="#icon-check"></use></svg>
+        <span>My Tasks</span>
       </button>
     </nav>
   </div>
@@ -1264,60 +1268,27 @@
 
     </div>
 
-    <!-- 4. SUMMARY TODAY: MEETINGS TODAY & GOOGLE TASKS (PRIORITY PLANNER) -->
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 16px;">
-
-      <!-- Left: Meetings Today -->
-      <div class="card" style="display: flex; flex-direction: column; gap: 12px;">
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="width: 28px; height: 28px; border-radius: 8px; background: #f3e8ff; color: #7e22ce; display: inline-flex; align-items: center; justify-content: center;">
-              <svg style="width: 15px; height: 15px;"><use href="#icon-video"></use></svg>
-            </span>
-            <div>
-              <div style="font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: var(--text-main); text-transform: uppercase;">Meetings Today</div>
-              <div id="quickTodayMeetingsSub" style="font-size: 11px; color: var(--text-muted);">Calendar &amp; logged meetings</div>
-            </div>
+    <!-- 4. SUMMARY TODAY: SINGLE PORTION FOR MEETINGS & GOOGLE TASKS (LIST ONLY ON FRONT PAGE) -->
+    <div class="card" style="margin-top: 16px; display: flex; flex-direction: column; gap: 12px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="width: 30px; height: 30px; border-radius: 8px; background: #eff6ff; color: var(--primary); display: inline-flex; align-items: center; justify-content: center;">
+            <svg style="width: 16px; height: 16px;"><use href="#icon-calendar-check"></use></svg>
+          </span>
+          <div>
+            <div style="font-size: 13px; font-weight: 800; letter-spacing: 0.4px; color: var(--text-main); text-transform: uppercase;">Today's Meetings &amp; Tasks</div>
+            <div id="quickCombinedSub" style="font-size: 11px; color: var(--text-muted);">Agenda &amp; priority tasks</div>
           </div>
-          <button onclick="openScheduleEventModal()" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 4px 10px;">+ Schedule</button>
         </div>
-        <div id="quickTodayMeetingsList" style="display: flex; flex-direction: column; gap: 8px;">
-          <div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px;">Loading today's meetings...</div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <button onclick="openScheduleCalModal()" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 11px;">+ Add Calendar</button>
+          <button onclick="openGTaskModal()" class="btn btn-primary btn-sm" style="font-size: 11px; padding: 5px 11px;">+ Add Task</button>
         </div>
       </div>
 
-      <!-- Right: Google Tasks with 4-Level Priority -->
-      <div class="card" style="display: flex; flex-direction: column; gap: 12px;">
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="width: 28px; height: 28px; border-radius: 8px; background: #dbeafe; color: #1d4ed8; display: inline-flex; align-items: center; justify-content: center;">
-              <svg style="width: 15px; height: 15px;"><use href="#icon-check"></use></svg>
-            </span>
-            <div>
-              <div style="font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: var(--text-main); text-transform: uppercase;">Google Tasks</div>
-              <div id="quickGTasksSub" style="font-size: 11px; color: var(--text-muted);">4-Level Priority Planner</div>
-            </div>
-          </div>
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <button onclick="loadGoogleTasks(true)" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 4px 8px;" title="Refresh Google Tasks">↻</button>
-            <button onclick="openGTaskModal()" class="btn btn-primary btn-sm" style="font-size: 11px; padding: 4px 10px;">+ Add Task</button>
-          </div>
-        </div>
-
-        <!-- Priority Filter Pills -->
-        <div id="gtaskFilterPills" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-          <button onclick="setGTaskPriorityFilter('ALL')" data-gtfilter="ALL" class="btn btn-sm" style="font-size: 11px; padding: 3px 9px; border-radius: 999px; background: var(--primary); color: #fff;">All</button>
-          <button onclick="setGTaskPriorityFilter('Level 1')" data-gtfilter="Level 1" class="btn btn-sm" style="font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #fee2e2; color: #b91c1c;">Level 1</button>
-          <button onclick="setGTaskPriorityFilter('Level 2')" data-gtfilter="Level 2" class="btn btn-sm" style="font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #ffedd5; color: #c2410c;">Level 2</button>
-          <button onclick="setGTaskPriorityFilter('Intermediate')" data-gtfilter="Intermediate" class="btn btn-sm" style="font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #dbeafe; color: #1d4ed8;">Intermediate</button>
-          <button onclick="setGTaskPriorityFilter('Long Term')" data-gtfilter="Long Term" class="btn btn-sm" style="font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #f3e8ff; color: #7e22ce;">Long Term</button>
-        </div>
-
-        <div id="quickGTasksList" style="display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto;">
-          <div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px;">Loading Google Tasks...</div>
-        </div>
+      <div id="quickCombinedList" style="display: flex; flex-direction: column; gap: 8px;">
+        <div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px;">Loading today's meetings and tasks...</div>
       </div>
-
     </div>
 
   </section>
@@ -2205,6 +2176,49 @@
 
   </section>
 
+  <!-- ===================================================================== -->
+  <!-- TAB 7: MY TASKS (GOOGLE TASKS WITH 4-LEVEL PRIORITY)                  -->
+  <!-- ===================================================================== -->
+  <section id="viewTasks" style="display: none;">
+
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+      <div>
+        <h2 style="font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px; margin: 0;">
+          <svg style="width: 18px; height: 18px; color: var(--primary);"><use href="#icon-check"></use></svg>
+          <span>My Tasks &mdash; Google Tasks Planner</span>
+        </h2>
+        <div id="tasksTabSub" style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">4-Level Priority Management (Level 1, Level 2, Intermediate, Long Term)</div>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <button onclick="loadGoogleTasks(true)" class="btn btn-secondary btn-sm">
+          <svg style="width: 14px; height: 14px;"><use href="#icon-refresh"></use></svg>
+          <span>Refresh</span>
+        </button>
+        <button onclick="openGTaskModal()" class="btn btn-primary btn-sm">
+          <svg style="width: 14px; height: 14px;"><use href="#icon-check"></use></svg>
+          <span>+ Add Task</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="card" style="display: flex; flex-direction: column; gap: 12px;">
+      <!-- Priority Filter Pills -->
+      <div id="gtaskFilterPills" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <button onclick="setGTaskPriorityFilter('ALL')" data-gtfilter="ALL" class="btn btn-sm" style="font-size: 11px; padding: 4px 11px; border-radius: 999px; background: var(--primary); color: #fff; font-weight: 800;">All</button>
+        <button onclick="setGTaskPriorityFilter('Level 1')" data-gtfilter="Level 1" class="btn btn-sm" style="font-size: 11px; padding: 4px 11px; border-radius: 999px; background: #fee2e2; color: #b91c1c;">Level 1</button>
+        <button onclick="setGTaskPriorityFilter('Level 2')" data-gtfilter="Level 2" class="btn btn-sm" style="font-size: 11px; padding: 4px 11px; border-radius: 999px; background: #ffedd5; color: #c2410c;">Level 2</button>
+        <button onclick="setGTaskPriorityFilter('Intermediate')" data-gtfilter="Intermediate" class="btn btn-sm" style="font-size: 11px; padding: 4px 11px; border-radius: 999px; background: #dbeafe; color: #1d4ed8;">Intermediate</button>
+        <button onclick="setGTaskPriorityFilter('Long Term')" data-gtfilter="Long Term" class="btn btn-sm" style="font-size: 11px; padding: 4px 11px; border-radius: 999px; background: #f3e8ff; color: #7e22ce;">Long Term</button>
+      </div>
+
+      <div id="tasksTabList" style="display: flex; flex-direction: column; gap: 8px;">
+        <div style="text-align: center; padding: 28px; color: var(--text-muted); font-size: 13px;">Loading Google Tasks...</div>
+      </div>
+    </div>
+
+  </section>
+
 </main>
 
 <!-- ========================================================================= -->
@@ -2221,7 +2235,7 @@
     <div style="width: 52px; height: 52px; border-radius: 14px; background: linear-gradient(135deg, #2563eb, #1d4ed8); display: inline-flex; align-items: center; justify-content: center; color: #facc15; margin-bottom: 14px; box-shadow: 0 4px 14px rgba(37,99,235,0.4);">
       <svg style="width: 28px; height: 28px;"><use href="#icon-lightning"></use></svg>
     </div>
-    <h2 style="font-size: 20px; font-weight: 800; color: var(--text-main); margin-bottom: 4px;">Welcome to SPARK Portal</h2>
+    <h2 style="font-size: 20px; font-weight: 800; color: var(--text-main); margin-bottom: 4px;">Welcome to My Sparks</h2>
     <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 20px;">Please authenticate to access attendance & work records</p>
 
     <form onsubmit="handleLogin(event)" style="text-align: left;">
@@ -3382,7 +3396,7 @@
       return;
     }
 
-    const tabs = ['quick', 'dash', 'attendance', 'timeline', 'admin', 'leaveRegister', 'calendar'];
+    const tabs = ['quick', 'dash', 'attendance', 'timeline', 'admin', 'leaveRegister', 'calendar', 'tasks'];
     tabs.forEach(t => {
       const sec = document.getElementById(`view${capitalize(t)}`);
       const btn = document.getElementById(`navTab${capitalize(t)}`);
@@ -3421,6 +3435,10 @@
 
     if (tab === 'calendar') {
       loadUpcomingCalendarEvents();
+    }
+
+    if (tab === 'tasks') {
+      loadGoogleTasks();
     }
   }
 
@@ -6819,16 +6837,23 @@
   state.gtaskFilter = 'ALL';
 
   function renderQuickTodayMeetings() {
-    const listEl = document.getElementById('quickTodayMeetingsList');
-    const subEl = document.getElementById('quickTodayMeetingsSub');
-    if (!listEl) return;
+    renderQuickCombinedToday();
+  }
 
+  const GTASK_PRIORITY_ORDER = { 'Level 1': 1, 'Level 2': 2, 'Intermediate': 3, 'Long Term': 4 };
+  const GTASK_PRIORITY_STYLE = {
+    'Level 1': { bg: '#fee2e2', color: '#b91c1c', border: '#ef4444' },
+    'Level 2': { bg: '#ffedd5', color: '#c2410c', border: '#f97316' },
+    'Intermediate': { bg: '#dbeafe', color: '#1d4ed8', border: '#3b82f6' },
+    'Long Term': { bg: '#f3e8ff', color: '#7e22ce', border: '#a855f7' }
+  };
+
+  function getTodayMeetingsItems_() {
     const now = new Date();
     const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const items = [];
     const seenKeys = new Set();
 
-    // 1. Logged / Work Diary meetings for today
     if (state.workDiary && Array.isArray(state.workDiary.dailyDiaries)) {
       const td = state.workDiary.dailyDiaries.find(d => d.date === todayISO);
       if (td && Array.isArray(td.timeline)) {
@@ -6840,14 +6865,13 @@
               title: m.title || 'Meeting',
               time: `${m.startTime || ''} – ${m.endTime || ''}`,
               sortKey: m.startTime || '00:00',
-              source: 'Logged'
+              source: 'Meeting'
             });
           }
         });
       }
     }
 
-    // 2. Google Calendar events for today (from state or localStorage cache)
     let calEvents = state.calendarEvents;
     if (!Array.isArray(calEvents)) {
       try {
@@ -6872,35 +6896,61 @@
     }
 
     items.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-    if (subEl) subEl.innerText = `${items.length} meeting${items.length === 1 ? '' : 's'} today (${todayISO})`;
+    return items;
+  }
 
-    if (items.length === 0) {
-      listEl.innerHTML = `<div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px; background: var(--bg-card-subtle); border-radius: 10px;">No meetings scheduled for today.</div>`;
+  function renderQuickCombinedToday() {
+    const listEl = document.getElementById('quickCombinedList');
+    const subEl = document.getElementById('quickCombinedSub');
+    if (!listEl) return;
+
+    const meetings = getTodayMeetingsItems_();
+    const allTasks = Array.isArray(state.googleTasks) ? state.googleTasks : [];
+    const openTasks = allTasks.filter(t => !t.completed).sort((a, b) => {
+      const pa = GTASK_PRIORITY_ORDER[a.priority] || 3;
+      const pb = GTASK_PRIORITY_ORDER[b.priority] || 3;
+      if (pa !== pb) return pa - pb;
+      return (a.due || '9999-12-31').localeCompare(b.due || '9999-12-31');
+    });
+
+    if (subEl) {
+      subEl.innerText = `${meetings.length} meeting${meetings.length === 1 ? '' : 's'} today · ${openTasks.length} open task${openTasks.length === 1 ? '' : 's'}`;
+    }
+
+    if (meetings.length === 0 && openTasks.length === 0) {
+      listEl.innerHTML = `<div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px; background: var(--bg-card-subtle); border-radius: 10px;">No meetings today or open Google Tasks. Use <strong>+ Add Calendar</strong> or <strong>+ Add Task</strong> above.</div>`;
       return;
     }
 
-    listEl.innerHTML = items.map(m => `
-      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 3px solid #7e22ce;">
+    const meetingHtml = meetings.map(m => `
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 3px solid #7e22ce;">
         <div style="min-width: 0;">
           <div style="font-size: 13px; font-weight: 800; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${m.title}</div>
           <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">🕒 ${m.time}${m.location ? ` · 📍 ${m.location}` : ''}</div>
         </div>
-        <span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: #f3e8ff; color: #7e22ce; white-space: nowrap;">${m.source}</span>
+        <span style="font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #f3e8ff; color: #7e22ce; white-space: nowrap;">${m.source}</span>
       </div>
     `).join('');
+
+    const taskHtml = openTasks.map(t => {
+      const st = GTASK_PRIORITY_STYLE[t.priority] || GTASK_PRIORITY_STYLE['Intermediate'];
+      return `
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 3px solid ${st.border};">
+          <div style="min-width: 0;">
+            <div style="font-size: 13px; font-weight: 800; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${t.title}</div>
+            ${t.due ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">📅 Due ${t.due}</div>` : ''}
+          </div>
+          <span style="font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: ${st.bg}; color: ${st.color}; white-space: nowrap;">${t.priority}</span>
+        </div>
+      `;
+    }).join('');
+
+    listEl.innerHTML = meetingHtml + taskHtml;
   }
 
-  const GTASK_PRIORITY_ORDER = { 'Level 1': 1, 'Level 2': 2, 'Intermediate': 3, 'Long Term': 4 };
-  const GTASK_PRIORITY_STYLE = {
-    'Level 1': { bg: '#fee2e2', color: '#b91c1c', border: '#ef4444' },
-    'Level 2': { bg: '#ffedd5', color: '#c2410c', border: '#f97316' },
-    'Intermediate': { bg: '#dbeafe', color: '#1d4ed8', border: '#3b82f6' },
-    'Long Term': { bg: '#f3e8ff', color: '#7e22ce', border: '#a855f7' }
-  };
-
   async function loadGoogleTasks(forceRefresh) {
-    const listEl = document.getElementById('quickGTasksList');
-    if (!listEl) return;
+    const tabListEl = document.getElementById('tasksTabList');
+    const quickListEl = document.getElementById('quickCombinedList');
 
     const cacheKey = 'spark_gtasks_cache_v1';
     if (!forceRefresh && !Array.isArray(state.googleTasks)) {
@@ -6919,8 +6969,8 @@
       return;
     }
 
-    if (!Array.isArray(state.googleTasks)) {
-      listEl.innerHTML = '<div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px;">Loading Google Tasks...</div>';
+    if (!Array.isArray(state.googleTasks) && tabListEl) {
+      tabListEl.innerHTML = '<div style="text-align: center; padding: 24px; color: var(--text-muted); font-size: 13px;">Loading Google Tasks...</div>';
     }
 
     try {
@@ -6931,11 +6981,14 @@
         renderGoogleTasks();
       } else if (!Array.isArray(state.googleTasks)) {
         const msg = (res && res.error) ? res.error : 'Could not load Google Tasks.';
-        listEl.innerHTML = `<div style="text-align: center; padding: 16px; color: var(--danger); font-size: 12px; background: var(--bg-card-subtle); border-radius: 10px;">${msg}</div>`;
+        if (tabListEl) {
+          tabListEl.innerHTML = `<div style="text-align: center; padding: 20px; color: var(--danger); font-size: 13px; background: var(--bg-card-subtle); border-radius: 10px;">${msg}</div>`;
+        }
+        if (quickListEl) renderQuickCombinedToday();
       }
     } catch (err) {
-      if (!Array.isArray(state.googleTasks)) {
-        listEl.innerHTML = `<div style="text-align: center; padding: 16px; color: var(--danger); font-size: 12px;">Error loading Google Tasks: ${err.message || err}</div>`;
+      if (!Array.isArray(state.googleTasks) && tabListEl) {
+        tabListEl.innerHTML = `<div style="text-align: center; padding: 20px; color: var(--danger); font-size: 13px;">Error loading Google Tasks: ${err.message || err}</div>`;
       }
     }
   }
@@ -6951,16 +7004,18 @@
   }
 
   function renderGoogleTasks() {
-    const listEl = document.getElementById('quickGTasksList');
-    const subEl = document.getElementById('quickGTasksSub');
-    if (!listEl) return;
+    const tabListEl = document.getElementById('tasksTabList');
+    const tabSubEl = document.getElementById('tasksTabSub');
 
     const all = Array.isArray(state.googleTasks) ? state.googleTasks : [];
     const activeCount = all.filter(t => !t.completed).length;
-    if (subEl) subEl.innerText = `${activeCount} open · ${all.length - activeCount} completed`;
+    if (tabSubEl) tabSubEl.innerText = `${activeCount} open · ${all.length - activeCount} completed · 4-Level Priority Planner`;
 
     const tskCardEl = document.getElementById('todayViewTasks');
     if (tskCardEl) tskCardEl.innerText = `${activeCount} Open`;
+
+    renderQuickCombinedToday();
+    if (!tabListEl) return;
 
     const filter = state.gtaskFilter || 'ALL';
     let rows = filter === 'ALL' ? all.slice() : all.filter(t => t.priority === filter);
@@ -6973,29 +7028,34 @@
     });
 
     if (rows.length === 0) {
-      listEl.innerHTML = `<div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px; background: var(--bg-card-subtle); border-radius: 10px;">No ${filter === 'ALL' ? '' : filter + ' '}Google Tasks found. Click <strong>+ Add Task</strong> to create one.</div>`;
+      tabListEl.innerHTML = `<div style="text-align: center; padding: 28px; color: var(--text-muted); font-size: 13px; background: var(--bg-card-subtle); border-radius: 10px;">No ${filter === 'ALL' ? '' : filter + ' '}Google Tasks found. Click <strong>+ Add Task</strong> to create one.</div>`;
       return;
     }
 
-    listEl.innerHTML = rows.map(t => {
+    tabListEl.innerHTML = rows.map(t => {
       const st = GTASK_PRIORITY_STYLE[t.priority] || GTASK_PRIORITY_STYLE['Intermediate'];
       const escId = encodeURIComponent(t.id);
       return `
-        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 3px solid ${st.border}; opacity: ${t.completed ? '0.6' : '1'};">
+        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 4px solid ${st.border}; opacity: ${t.completed ? '0.6' : '1'};">
           <div style="display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 0;">
             <input type="checkbox" ${t.completed ? 'checked' : ''} onchange="toggleGTaskStatus('${escId}', this.checked)" style="margin-top: 3px; width: 16px; height: 16px; cursor: pointer;">
             <div style="min-width: 0; flex: 1;">
-              <div style="font-size: 13px; font-weight: 800; color: var(--text-main); text-decoration: ${t.completed ? 'line-through' : 'none'};">${t.title}</div>
+              <div style="font-size: 14px; font-weight: 800; color: var(--text-main); text-decoration: ${t.completed ? 'line-through' : 'none'};">${t.title}</div>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px;">
-                <span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: ${st.bg}; color: ${st.color};">${t.priority}</span>
-                ${t.due ? `<span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">📅 ${t.due}</span>` : ''}
+                <span style="font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: ${st.bg}; color: ${st.color};">${t.priority}</span>
+                ${t.due ? `<span style="font-size: 11px; font-weight: 700; color: var(--text-muted);">📅 ${t.due}</span>` : ''}
               </div>
-              ${t.notes ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 4px; white-space: pre-wrap;">${t.notes}</div>` : ''}
+              ${t.notes ? `<div style="font-size: 12px; color: var(--text-muted); margin-top: 4px; white-space: pre-wrap;">${t.notes}</div>` : ''}
             </div>
           </div>
-          <div style="display: flex; align-items: center; gap: 4px;">
-            <button onclick="openGTaskModal('${escId}')" class="btn btn-secondary btn-icon" style="width: 28px; height: 28px;" title="Edit Task"><svg style="width: 12px; height: 12px;"><use href="#icon-edit"></use></svg></button>
-            <button onclick="deleteGTask('${escId}')" class="btn btn-secondary btn-icon" style="width: 28px; height: 28px; color: var(--danger);" title="Delete Task"><svg style="width: 12px; height: 12px;"><use href="#icon-trash"></use></svg></button>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <button onclick="openGTaskModal('${escId}')" class="btn btn-secondary btn-sm" title="Edit Task">
+              <svg style="width: 13px; height: 13px;"><use href="#icon-edit"></use></svg>
+              <span>Edit</span>
+            </button>
+            <button onclick="deleteGTask('${escId}')" class="btn btn-secondary btn-icon" style="width: 30px; height: 30px; color: var(--danger); border-color: var(--danger-border);" title="Delete Task">
+              <svg style="width: 13px; height: 13px;"><use href="#icon-trash"></use></svg>
+            </button>
           </div>
         </div>
       `;
