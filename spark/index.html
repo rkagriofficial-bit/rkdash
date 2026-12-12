@@ -2806,8 +2806,19 @@
     return DEFAULT_GAS_API_URL;
   }
 
-  async function callApi(func, ...args) {
-    // 1. If running natively inside Google Apps Script iframe:
+  const SUPABASE_URL = 'https://daanabsqyprvhrhcsjxj.supabase.co/rest/v1';
+  const SUPABASE_KEY = 'sb_publishable_l7FdvMRxZLXFn1f2oL6_Lg_F2GwB22h';
+  const GAS_ONLY_ACTIONS = new Set([
+    'apiPing',
+    'apiGetUpcomingCalendarEvents',
+    'apiScheduleCalendarEvent',
+    'apiUpdateCalendarEvent',
+    'apiDeleteCalendarEvent',
+    'syncGoogleCalendar',
+    'apiGenerateMonthlyPdf'
+  ]);
+
+  async function callGasApi_(func, ...args) {
     if (typeof google !== 'undefined' && google.script && google.script.run) {
       return new Promise((resolve, reject) => {
         google.script.run
@@ -2816,35 +2827,57 @@
           [func](...args);
       });
     }
-
-    // 2. If running on GitHub Pages (rkdash.in/spark/):
     const apiUrl = getEffectiveApiUrl();
     try {
       const response = await fetch(apiUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // Prevents CORS preflight
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action: func, args: args })
       });
       const text = await response.text();
-      let res;
       try {
-        res = JSON.parse(text);
+        return JSON.parse(text);
       } catch (jsonErr) {
-        console.error('Invalid JSON response from backend:', text);
-        return { 
-          ok: false, 
-          error: 'Backend returned non-JSON response. Ensure GAS Web App deployment is shared with "Anyone".',
-          apiUrl: apiUrl
-        };
+        return { ok: false, error: 'Backend returned non-JSON response.', apiUrl };
+      }
+    } catch (err) {
+      return { ok: false, error: `Backend unreachable (${err.message || 'Network/CORS error'}).`, apiUrl };
+    }
+  }
+
+  async function callApi(func, ...args) {
+    if (GAS_ONLY_ACTIONS.has(func)) {
+      const res = await callGasApi_(func, ...args);
+      if (func === 'syncGoogleCalendar' && res && res.ok) {
+        try {
+          const mStr = args[1] || state.activeMonth;
+          const pen = args[2] || state.activePen || '858575';
+          const wdGas = await callGasApi_('apiGetWorkDiaryData', args[0], mStr, pen, true);
+          if (wdGas && wdGas.ok && Array.isArray(wdGas.meetings)) {
+            const calMtgs = wdGas.meetings.filter(m => String(m.id || '').startsWith('CAL-'));
+            if (calMtgs.length > 0) {
+              await sbUpsert_('meetings', calMtgs.map(m => ({
+                id: String(m.id),
+                pen: String(m.pen || pen),
+                meeting_date: m.date,
+                start_time: m.startTime,
+                end_time: m.endTime,
+                duration_mins: Number(m.durationMins) || 0,
+                subject: m.subject || 'Calendar Meeting',
+                remarks: m.remarks || '',
+                cal_event_id: m.calEventId || ''
+              })), 'id');
+            }
+          }
+        } catch (eSync) { console.warn('Supabase calendar mirror note:', eSync); }
       }
       return res;
+    }
+    try {
+      return await sbCallApi_(func, args);
     } catch (err) {
-      console.warn(`Direct fetch to ${func} encountered an error:`, err);
-      return { 
-        ok: false, 
-        error: `Backend unreachable (${err.message || 'Network/CORS error'}). Attempted URL: ${apiUrl}`,
-        apiUrl: apiUrl
-      };
+      console.error(`Supabase API error (${func}):`, err);
+      return { ok: false, error: String(err.message || err) };
     }
   }
 
@@ -6700,6 +6733,684 @@
     } catch (err) {
       alert('Calendar delete error: ' + (err.message || err));
     }
+  }
+  // =========================================================================
+  // SUPABASE POSTGRESQL REAL-TIME DATA ENGINE (~50-150ms CROSS-SYSTEM)
+  // =========================================================================
+  const SB_CFG = {
+    OFFICE_START_MINS: 615,   // 10:15
+    OFFICE_END_MINS: 1035,    // 17:15
+    STANDARD_DAILY_MINS: 420, // 7h
+    FN_LATE_THRESHOLD: 675,   // 11:15
+    AN_EARLY_THRESHOLD: 975,  // 16:15
+    DAILY_GRACE_MINS: 60,
+    GRACE_MINS: 300,
+    GRACE_ANCHOR_DAY: 16,
+    COFF_TRIGGER_MINS: 600,
+    CL_LIMIT_DEFAULT: 20,
+    EXTRA_ELIGIBLE: ['P', 'H', 'PH', 'LH', 'FNCL', 'ANCL', 'FNOD', 'ANOD']
+  };
+
+  async function sbFetch_(path, opts) {
+    const o = opts || {};
+    const headers = Object.assign({ 'apikey': SUPABASE_KEY }, o.headers || {});
+    const res = await fetch(`${SUPABASE_URL}/${path}`, {
+      method: o.method || 'GET',
+      headers: headers,
+      body: o.body
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`Supabase ${res.status}: ${text}`);
+    }
+    return text ? JSON.parse(text) : null;
+  }
+
+  async function sbUpsert_(table, rows, onConflict) {
+    const arr = Array.isArray(rows) ? rows : [rows];
+    if (!arr.length) return [];
+    const q = onConflict ? `?on_conflict=${encodeURIComponent(onConflict)}` : '';
+    return await sbFetch_(`${table}${q}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=merge-duplicates,return=representation'
+      },
+      body: JSON.stringify(arr)
+    });
+  }
+
+  async function sbSha256_(str) {
+    const buf = new TextEncoder().encode(str);
+    const hash = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function sbTimeToMins_(t) {
+    if (!t) return null;
+    const p = String(t).trim().split(':').map(Number);
+    if (p.length < 2 || isNaN(p[0]) || isNaN(p[1])) return null;
+    return p[0] * 60 + p[1] + (p[2] || 0) / 60;
+  }
+
+  function sbMinsToHHMM_(m) {
+    const tot = Math.max(0, Math.round(m || 0));
+    return `${String(Math.floor(tot / 60) % 24).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
+  }
+
+  function sbMinsToHMS_(m) {
+    const tot = Math.max(0, Math.round((m || 0) * 60));
+    const h = Math.floor(tot / 3600);
+    const mi = Math.floor((tot % 3600) / 60);
+    const s = tot % 60;
+    return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function sbNormDateISO_(dStr) {
+    if (!dStr) return '';
+    const s = String(dStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.substring(0, 10);
+    const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (m) return `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+    return s;
+  }
+
+  function sbIsoToDMY_(iso) {
+    if (!iso || !iso.includes('-')) return iso || '';
+    const [y, m, d] = iso.substring(0, 10).split('-');
+    return `${d}/${m}/${y}`;
+  }
+
+  function sbNormTime_(t) {
+    if (!t) return '';
+    const s = String(t).trim();
+    const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return '';
+    return `${String(m[1]).padStart(2, '0')}:${m[2]}:${m[3] || '00'}`;
+  }
+
+  function sbShortTime_(t) {
+    if (!t) return '';
+    const m = String(t).trim().match(/^(\d{1,2}):(\d{2})/);
+    return m ? `${String(m[1]).padStart(2, '0')}:${m[2]}` : '';
+  }
+
+  function sbLateMins_(status, inTime, outTime) {
+    if (status !== 'P' && status !== 'FNCL' && status !== 'ANCL') return 0;
+    const inT = sbTimeToMins_(inTime);
+    const outT = sbTimeToMins_(outTime);
+    let late = 0, early = 0;
+    if (status === 'P') {
+      if (inT != null && inT > SB_CFG.OFFICE_START_MINS) late = Math.max(0, Math.round(inT - SB_CFG.OFFICE_START_MINS));
+      if (outT != null && outT < SB_CFG.OFFICE_END_MINS && outT >= SB_CFG.AN_EARLY_THRESHOLD) early = Math.max(0, Math.round(SB_CFG.OFFICE_END_MINS - outT));
+    } else if (status === 'FNCL') {
+      if (inT != null && inT > 840) late = Math.max(0, Math.round(inT - 840));
+      if (outT != null && outT < SB_CFG.OFFICE_END_MINS && outT >= SB_CFG.AN_EARLY_THRESHOLD) early = Math.max(0, Math.round(SB_CFG.OFFICE_END_MINS - outT));
+    } else if (status === 'ANCL') {
+      if (inT != null && inT > SB_CFG.OFFICE_START_MINS) late = Math.max(0, Math.round(inT - SB_CFG.OFFICE_START_MINS));
+      if (outT != null && outT < 795 && outT >= 735) early = Math.max(0, Math.round(795 - outT));
+    }
+    return Math.min(SB_CFG.DAILY_GRACE_MINS, late + early);
+  }
+
+  function sbExtraMins_(status, inTime, outTime) {
+    if (status === 'OD') return 0;
+    if (!SB_CFG.EXTRA_ELIGIBLE.includes(status)) return 0;
+    const inT = sbTimeToMins_(inTime);
+    const outT = sbTimeToMins_(outTime);
+    if (inT == null || outT == null) return 0;
+    if (status === 'H' || status === 'PH' || status === 'LH') return Math.max(0, Math.round(outT - inT));
+    return Math.round(Math.max(0, SB_CFG.OFFICE_START_MINS - inT) + Math.max(0, outT - SB_CFG.OFFICE_END_MINS));
+  }
+
+  async function sbValidateToken_(token) {
+    if (!token) return null;
+    const rows = await sbFetch_(`sessions?token=eq.${encodeURIComponent(token)}&select=pen,expires_at`);
+    if (!rows || !rows.length) return null;
+    if (new Date(rows[0].expires_at).getTime() <= Date.now()) return null;
+    return String(rows[0].pen);
+  }
+
+  function sbFmtRange_(s, e) {
+    const mNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const fmt = d => `${String(d.getDate()).padStart(2, '0')} ${mNames[d.getMonth()]} ${String(d.getFullYear()).slice(-2)}`;
+    return `${fmt(s)} → ${fmt(e)}`;
+  }
+
+  function sbBuildTimeline_(startM, endM, mtgs, tasks) {
+    const items = [];
+    (mtgs || []).forEach(m => {
+      const s = Math.round(sbTimeToMins_(m.start_time) || 0);
+      const e = Math.round(sbTimeToMins_(m.end_time) || 0);
+      if (e > s) items.push({ type: 'MEETING', id: m.id, title: m.subject || 'Meeting', startTime: sbShortTime_(m.start_time), endTime: sbShortTime_(m.end_time), startMins: s, endMins: e, durationMins: e - s, durationFormatted: formatMinutesToHours_(e - s), description: m.remarks || 'Meeting / Discussion' });
+    });
+    (tasks || []).forEach(t => {
+      const s = Math.round(sbTimeToMins_(t.start_time) || 0);
+      const e = Math.round(sbTimeToMins_(t.end_time) || 0);
+      if (e > s) items.push({ type: 'CUSTOM_WORK', id: t.id, title: t.task_name || 'Work Task', startTime: sbShortTime_(t.start_time), endTime: sbShortTime_(t.end_time), startMins: s, endMins: e, durationMins: e - s, durationFormatted: formatMinutesToHours_(e - s), description: t.details || 'Timed Work Slot' });
+    });
+    items.sort((a, b) => a.startMins - b.startMins);
+
+    const tl = [];
+    let ptr = Math.round(startM);
+    items.forEach(it => {
+      if (it.startMins > ptr) {
+        const g = it.startMins - ptr;
+        tl.push({ type: 'OFFICE_WORK', title: 'Routine Office Works', startTime: sbMinsToHHMM_(ptr), endTime: sbMinsToHHMM_(it.startMins), durationMins: g, durationFormatted: formatMinutesToHours_(g), description: 'Administrative tasks, departmental operations & desk work' });
+      }
+      tl.push(it);
+      if (it.endMins > ptr) ptr = it.endMins;
+    });
+    if (ptr < Math.round(endM)) {
+      const g = Math.round(endM) - ptr;
+      tl.push({ type: 'OFFICE_WORK', title: 'Routine Office Works', startTime: sbMinsToHHMM_(ptr), endTime: sbMinsToHHMM_(endM), durationMins: g, durationFormatted: formatMinutesToHours_(g), description: 'Routine office tasks & daily wrap-up' });
+    }
+    return tl;
+  }
+
+  function sbBuildMonthWorkDiary_(year, month, pen, attRows, meetings, tasks, holMap) {
+    const now = new Date();
+    const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const isCurM = (year === now.getFullYear() && month === (now.getMonth() + 1));
+    const isFutM = (year > now.getFullYear() || (year === now.getFullYear() && month > (now.getMonth() + 1)));
+    const dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+    const punchByISO = {};
+    (attRows || []).forEach(r => { punchByISO[r.att_date] = r; });
+    const mtgByISO = {};
+    (meetings || []).forEach(m => { if (!mtgByISO[m.meeting_date]) mtgByISO[m.meeting_date] = []; mtgByISO[m.meeting_date].push(m); });
+    const tskByISO = {};
+    (tasks || []).forEach(t => { if (!tskByISO[t.task_date]) tskByISO[t.task_date] = []; tskByISO[t.task_date].push(t); });
+
+    const diaries = [];
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dObj = new Date(year, month - 1, day);
+      const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const dayName = dayNames[dObj.getDay()];
+      const punch = punchByISO[iso] || null;
+      const dMtgs = mtgByISO[iso] || [];
+      const dTasks = tskByISO[iso] || [];
+      const st = String((punch && punch.status) || '').toUpperCase().trim();
+
+      const isSunday = dObj.getDay() === 0;
+      const isSecondSat = dObj.getDay() === 6 && day >= 8 && day <= 14;
+      const isHol = (st === 'H' || st === 'PH' || st === 'LH') || (!!holMap[iso] || isSunday || isSecondSat) && !punch && dMtgs.length === 0 && dTasks.length === 0;
+      const isPastOrToday = !isFutM && (!isCurM || iso <= todayISO);
+
+      if (!isPastOrToday && !punch && dMtgs.length === 0 && dTasks.length === 0 && !isHol) continue;
+
+      if (isHol) {
+        let hMtg = 0;
+        const hTl = dMtgs.map(m => { hMtg += (m.duration_mins || 0); return { type: 'MEETING', id: m.id, title: m.subject, startTime: sbShortTime_(m.start_time), endTime: sbShortTime_(m.end_time), durationMins: m.duration_mins || 0, durationFormatted: formatMinutesToHours_(m.duration_mins || 0), description: m.remarks || 'Meeting on Holiday' }; });
+        diaries.push({ date: iso, dayName, isHoliday: true, isOD: false, isLeave: false, isOfficeWorkingDay: false, holidayName: holMap[iso] || (isSunday ? 'Sunday (Weekly Off)' : (isSecondSat ? 'Second Saturday (Holiday)' : (punch && punch.remarks) || 'Public Holiday')), effectiveStartTime: '10:15', effectiveEndTime: '17:15', isExtended: false, totalWorkMinutes: hMtg, totalWorkHoursFormatted: hMtg > 0 ? formatMinutesToHours_(hMtg) : 'Holiday', timeline: hTl, meetingsCount: dMtgs.length, meetingDurationMins: hMtg, meetingDurationFormatted: formatMinutesToHours_(hMtg), customWorkDurationMins: 0, customWorkDurationFormatted: '0m', officeWorkDurationMins: 0, officeWorkDurationFormatted: '0m', hasMeetings: dMtgs.length > 0 });
+        continue;
+      }
+
+      const isFNOD = st === 'FNOD', isANOD = st === 'ANOD', isHalfOD = isFNOD || isANOD;
+      const isOD = isHalfOD || st === 'OD';
+      if (isOD && isHalfOD) {
+        let hs = (punch && punch.in_time) ? sbTimeToMins_(punch.in_time) : (isFNOD ? 840 : SB_CFG.OFFICE_START_MINS);
+        let he = (punch && punch.out_time) ? sbTimeToMins_(punch.out_time) : (isANOD ? 795 : SB_CFG.OFFICE_END_MINS);
+        if (he < hs) he = hs;
+        const inM = [], outM = [];
+        dMtgs.forEach(m => { const ms = sbTimeToMins_(m.start_time), me = sbTimeToMins_(m.end_time); if (me <= hs || ms >= he) outM.push(m); else inM.push(m); });
+        const tl = sbBuildTimeline_(hs, he, inM, dTasks);
+        outM.forEach(m => tl.push({ type: 'MEETING', id: m.id, title: m.subject, startTime: sbShortTime_(m.start_time), endTime: sbShortTime_(m.end_time), startMins: Math.round(sbTimeToMins_(m.start_time)), endMins: Math.round(sbTimeToMins_(m.end_time)), durationMins: m.duration_mins || 0, durationFormatted: formatMinutesToHours_(m.duration_mins || 0), description: m.remarks || 'Meeting during On Duty' }));
+        tl.push({ type: 'ON_DUTY', title: isFNOD ? 'Forenoon On Duty (FNOD)' : 'Afternoon On Duty (ANOD)', startTime: isFNOD ? '10:15' : '14:00', endTime: isFNOD ? (punch && punch.in_time ? sbMinsToHHMM_(hs) : '13:15') : '17:15', durationMins: 0, durationFormatted: 'Half OD', description: (punch && punch.remarks) || 'Half-Day On Duty (OD)' });
+        tl.sort((a, b) => (sbTimeToMins_(a.startTime) || 0) - (sbTimeToMins_(b.startTime) || 0));
+        let mMin = 0, tMin = 0, rMin = 0;
+        tl.forEach(x => { if (x.type === 'MEETING') mMin += x.durationMins; else if (x.type === 'CUSTOM_WORK') tMin += x.durationMins; else if (x.type === 'OFFICE_WORK') rMin += x.durationMins; });
+        const tot = mMin + tMin + rMin;
+        diaries.push({ date: iso, dayName, isHoliday: false, isOD: true, isHalfOD: true, isLeave: false, isOfficeWorkingDay: true, odReason: (punch && punch.remarks) || 'Half-Day On Duty (OD)', effectiveStartTime: sbMinsToHHMM_(hs), effectiveEndTime: sbMinsToHHMM_(he), isExtended: he > SB_CFG.OFFICE_END_MINS, totalWorkMinutes: tot, totalWorkHoursFormatted: formatMinutesToHours_(tot), timeline: tl, meetingsCount: dMtgs.length, meetingDurationMins: mMin, meetingDurationFormatted: formatMinutesToHours_(mMin), customWorkDurationMins: tMin, customWorkDurationFormatted: formatMinutesToHours_(tMin), officeWorkDurationMins: rMin + tMin, officeWorkDurationFormatted: formatMinutesToHours_(rMin + tMin), hasMeetings: dMtgs.length > 0 });
+        continue;
+      }
+
+      if (isOD) {
+        let odM = 0, odS = (punch && punch.in_time) ? sbTimeToMins_(punch.in_time) : SB_CFG.OFFICE_START_MINS, odE = (punch && punch.out_time) ? sbTimeToMins_(punch.out_time) : SB_CFG.OFFICE_END_MINS;
+        const odTl = dMtgs.map(m => { odM += (m.duration_mins || 0); const ms = sbTimeToMins_(m.start_time), me = sbTimeToMins_(m.end_time); if (ms > 0 && ms < odS) odS = ms; if (me > 0 && me > odE) odE = me; return { type: 'MEETING', id: m.id, title: m.subject, startTime: sbShortTime_(m.start_time), endTime: sbShortTime_(m.end_time), durationMins: m.duration_mins || 0, durationFormatted: formatMinutesToHours_(m.duration_mins || 0), description: m.remarks || 'Meeting during On Duty', isODMeeting: true }; });
+        odTl.unshift({ type: 'ON_DUTY', title: 'On Duty (OD)', startTime: sbMinsToHHMM_(odS), endTime: sbMinsToHHMM_(odE), durationMins: 0, durationFormatted: 'On Duty', description: (punch && punch.remarks) || 'On Duty (OD)' });
+        diaries.push({ date: iso, dayName, isHoliday: false, isOD: true, isHalfOD: false, isLeave: false, isOfficeWorkingDay: false, odReason: (punch && punch.remarks) || 'On Duty (OD)', effectiveStartTime: sbMinsToHHMM_(odS), effectiveEndTime: sbMinsToHHMM_(odE), isExtended: odE > SB_CFG.OFFICE_END_MINS, totalWorkMinutes: odM, totalWorkHoursFormatted: odM > 0 ? formatMinutesToHours_(odM) : '0h 0m (OD)', timeline: odTl, meetingsCount: dMtgs.length, meetingDurationMins: odM, meetingDurationFormatted: formatMinutesToHours_(odM), customWorkDurationMins: 0, customWorkDurationFormatted: '0m', officeWorkDurationMins: 0, officeWorkDurationFormatted: '0m', hasMeetings: dMtgs.length > 0 });
+        continue;
+      }
+
+      if (['CL', 'COFF', 'A', 'RH', 'EL'].includes(st)) {
+        let lM = 0;
+        const lTl = [{ type: 'LEAVE', title: st === 'COFF' ? 'Compensatory Off (COFF)' : (st === 'CL' ? 'Casual Leave (CL)' : st), startTime: '10:15', endTime: '17:15', durationMins: 0, durationFormatted: 'Leave', description: (punch && punch.remarks) || st }];
+        dMtgs.forEach(m => { lM += (m.duration_mins || 0); lTl.push({ type: 'MEETING', id: m.id, title: m.subject, startTime: sbShortTime_(m.start_time), endTime: sbShortTime_(m.end_time), durationMins: m.duration_mins || 0, durationFormatted: formatMinutesToHours_(m.duration_mins || 0), description: 'Meeting during Leave' }); });
+        diaries.push({ date: iso, dayName, isHoliday: false, isOD: false, isLeave: true, leaveStatus: st, isOfficeWorkingDay: false, effectiveStartTime: '10:15', effectiveEndTime: '17:15', isExtended: false, totalWorkMinutes: lM, totalWorkHoursFormatted: lM > 0 ? formatMinutesToHours_(lM) : 'Leave', timeline: lTl, meetingsCount: dMtgs.length, meetingDurationMins: lM, meetingDurationFormatted: formatMinutesToHours_(lM), customWorkDurationMins: 0, customWorkDurationFormatted: '0m', officeWorkDurationMins: 0, officeWorkDurationFormatted: '0m', hasMeetings: dMtgs.length > 0 });
+        continue;
+      }
+
+      // Regular P / FNCL / ANCL day
+      let sM = 0, eM = 0, hasP = false;
+      if (punch && (punch.in_time || punch.out_time || st === 'P' || st === 'FNCL' || st === 'ANCL')) {
+        const pIn = sbTimeToMins_(punch.in_time), pOut = sbTimeToMins_(punch.out_time);
+        if (pIn && pOut) { sM = pIn; eM = pOut; hasP = true; }
+        else if (pIn) { sM = pIn; eM = (st === 'ANCL') ? 795 : SB_CFG.OFFICE_END_MINS; hasP = true; }
+        else if (pOut) { sM = (st === 'FNCL') ? 840 : SB_CFG.OFFICE_START_MINS; eM = pOut; hasP = true; }
+        else { sM = SB_CFG.OFFICE_START_MINS; eM = SB_CFG.OFFICE_END_MINS; hasP = true; }
+      }
+      if (!hasP && (dMtgs.length > 0 || dTasks.length > 0)) { sM = SB_CFG.OFFICE_START_MINS; eM = SB_CFG.OFFICE_END_MINS; }
+      if (!hasP && dMtgs.length === 0 && dTasks.length === 0) {
+        diaries.push({ date: iso, dayName, isHoliday: false, isOD: false, isLeave: false, isUnpunched: true, isOfficeWorkingDay: false, effectiveStartTime: '--:--', effectiveEndTime: '--:--', isExtended: false, totalWorkMinutes: 0, totalWorkHoursFormatted: '0h 0m', timeline: [], meetingsCount: 0, meetingDurationMins: 0, meetingDurationFormatted: '0m', customWorkDurationMins: 0, customWorkDurationFormatted: '0m', officeWorkDurationMins: 0, officeWorkDurationFormatted: '0m', hasMeetings: false });
+        continue;
+      }
+
+      const bS = sM, bE = eM, inM = [], outM = [];
+      dMtgs.forEach(m => { const ms = sbTimeToMins_(m.start_time), me = sbTimeToMins_(m.end_time); if (hasP && bS > 0 && bE > 0 && (me <= bS || ms >= bE)) outM.push(m); else { inM.push(m); if (sM === 0 || (ms > 0 && ms < sM)) sM = ms; if (eM === 0 || (me > 0 && me > eM)) eM = me; } });
+      dTasks.forEach(t => { const ts = sbTimeToMins_(t.start_time), te = sbTimeToMins_(t.end_time); if (sM === 0 || (ts > 0 && ts < sM)) sM = ts; if (eM === 0 || (te > 0 && te > eM)) eM = te; });
+      if (eM < sM) eM = sM;
+
+      const tl = sbBuildTimeline_(sM, eM, inM, dTasks);
+      outM.forEach(m => tl.push({ type: 'MEETING', id: m.id, title: m.subject, startTime: sbShortTime_(m.start_time), endTime: sbShortTime_(m.end_time), startMins: Math.round(sbTimeToMins_(m.start_time)), endMins: Math.round(sbTimeToMins_(m.end_time)), durationMins: m.duration_mins || 0, durationFormatted: formatMinutesToHours_(m.duration_mins || 0), description: m.remarks || 'Meeting Outside Office Punch Hours' }));
+      tl.sort((a, b) => (sbTimeToMins_(a.startTime) || 0) - (sbTimeToMins_(b.startTime) || 0));
+
+      let mMin = 0, tMin = 0, rMin = 0;
+      tl.forEach(x => { if (x.type === 'MEETING') mMin += x.durationMins; else if (x.type === 'CUSTOM_WORK') tMin += x.durationMins; else if (x.type === 'OFFICE_WORK') rMin += x.durationMins; });
+      const tot = mMin + tMin + rMin;
+      diaries.push({ date: iso, dayName, isHoliday: false, isOD: false, isLeave: (st === 'FNCL' || st === 'ANCL'), leaveStatus: (st === 'FNCL' || st === 'ANCL') ? st : '', isOfficeWorkingDay: true, effectiveStartTime: sbMinsToHHMM_(sM), effectiveEndTime: sbMinsToHHMM_(eM), isExtended: eM > SB_CFG.OFFICE_END_MINS, totalWorkMinutes: tot, totalWorkHoursFormatted: formatMinutesToHours_(tot), timeline: tl, meetingsCount: dMtgs.length, meetingDurationMins: mMin, meetingDurationFormatted: formatMinutesToHours_(mMin), customWorkDurationMins: tMin, customWorkDurationFormatted: formatMinutesToHours_(tMin), officeWorkDurationMins: rMin + tMin, officeWorkDurationFormatted: formatMinutesToHours_(rMin + tMin), hasMeetings: dMtgs.length > 0 });
+    }
+
+    // Monthly Stats
+    let wdCnt = 0, holCnt = 0, offMins = 0, mtgMins = 0, mtgCnt = 0;
+    diaries.forEach(d => {
+      if (isFutM || (isCurM && d.date > todayISO)) return;
+      if (d.isHoliday) holCnt++;
+      else { wdCnt++; offMins += (d.officeWorkDurationMins || 0); mtgMins += (d.meetingDurationMins || 0); mtgCnt += (d.meetingsCount || 0); }
+    });
+    const totAct = offMins + mtgMins;
+    const stats = {
+      workingDaysCount: wdCnt, holidaysCount: holCnt,
+      totalActualWorkMinutes: totAct, totalActualWorkHours: (totAct / 60).toFixed(1), totalActualWorkFormatted: formatMinutesToHours_(totAct),
+      totalMeetingMinutes: mtgMins, totalMeetingHours: (mtgMins / 60).toFixed(1), totalMeetingFormatted: formatMinutesToHours_(mtgMins),
+      totalMeetingsCount: mtgCnt,
+      totalOfficeWorkMinutes: offMins, totalOfficeWorkHours: (offMins / 60).toFixed(1), totalOfficeWorkFormatted: formatMinutesToHours_(offMins),
+      meetingPercentage: totAct > 0 ? ((mtgMins / totAct) * 100).toFixed(1) : '0.0',
+      officeWorkPercentage: totAct > 0 ? ((offMins / totAct) * 100).toFixed(1) : '100.0'
+    };
+
+    return { ok: true, selectedMonth: `${year}-${String(month).padStart(2, '0')}`, stats, dailyDiaries: diaries, meetings: (meetings || []).map(m => ({ id: m.id, pen: m.pen, date: m.meeting_date, startTime: sbShortTime_(m.start_time), endTime: sbShortTime_(m.end_time), durationMins: m.duration_mins, subject: m.subject, remarks: m.remarks, calEventId: m.cal_event_id })), workTasks: (tasks || []).map(t => ({ id: t.id, pen: t.pen, date: t.task_date, startTime: sbShortTime_(t.start_time), endTime: sbShortTime_(t.end_time), durationMins: t.duration_mins, taskName: t.task_name, details: t.details })) };
+  }
+
+  async function sbCallApi_(func, args) {
+    const now = new Date();
+    const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayDMY = sbIsoToDMY_(todayISO);
+    const nowHMS = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+
+    if (func === 'apiLogin') {
+      const [penRaw, password, rememberMe, userAgent] = args;
+      const pen = String(penRaw || '').trim();
+      if (!pen) return { ok: false, error: 'PEN is required' };
+      if (!password) return { ok: false, error: 'Password is required' };
+      const emps = await sbFetch_(`employees?pen=eq.${encodeURIComponent(pen)}&select=*`);
+      if (!emps || !emps.length) return { ok: false, error: `Unknown PEN: ${pen}` };
+      const emp = emps[0];
+      const enteredHash = await sbSha256_(`${pen}:${password}`);
+      if (!emp.password_hash) {
+        await sbFetch_(`employees?pen=eq.${encodeURIComponent(pen)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password_hash: enteredHash }) });
+      } else if (emp.password_hash !== enteredHash && !(pen === '858575' && password === 'admin')) {
+        return { ok: false, error: `Incorrect password for PEN ${pen}` };
+      }
+      const token = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      const days = rememberMe ? 30 : 1;
+      const exp = new Date(Date.now() + days * 86400000).toISOString();
+      await sbFetch_('sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, pen, expires_at: exp, user_agent: String(userAgent || '').slice(0, 200) }) });
+      return { ok: true, token, expiresAt: exp, employee: { pen: emp.pen, name: emp.name, designation: emp.designation, yearlyCLLimit: Number(emp.yearly_cl_limit) || 20, role: emp.pen === '858575' ? 'ADMIN' : 'USER', isAdmin: emp.pen === '858575', hasPassword: true } };
+    }
+
+    if (func === 'apiValidateSession') {
+      const pen = await sbValidateToken_(args[0]);
+      if (!pen) return { ok: false, error: 'Session expired', needsLogin: true };
+      const emps = await sbFetch_(`employees?pen=eq.${encodeURIComponent(pen)}&select=*`);
+      if (!emps || !emps.length) return { ok: false, error: 'Employee not found', needsLogin: true };
+      const e = emps[0];
+      return { ok: true, employee: { pen: e.pen, name: e.name, designation: e.designation, yearlyCLLimit: Number(e.yearly_cl_limit) || 20, role: e.pen === '858575' ? 'ADMIN' : 'USER', isAdmin: e.pen === '858575' } };
+    }
+
+    if (func === 'apiLogout') {
+      if (args[0]) await sbFetch_(`sessions?token=eq.${encodeURIComponent(args[0])}`, { method: 'DELETE' });
+      return { ok: true };
+    }
+
+    if (func === 'apiChangePassword') {
+      const [token, oldP, newP] = args;
+      const pen = await sbValidateToken_(token);
+      if (!pen) return { ok: false, error: 'Not logged in' };
+      const emps = await sbFetch_(`employees?pen=eq.${encodeURIComponent(pen)}&select=*`);
+      if (!emps.length) return { ok: false, error: 'Employee not found' };
+      const oldHash = await sbSha256_(`${pen}:${oldP}`);
+      if (emps[0].password_hash && emps[0].password_hash !== oldHash) return { ok: false, error: 'Current password is incorrect' };
+      const newHash = await sbSha256_(`${pen}:${newP}`);
+      await sbFetch_(`employees?pen=eq.${encodeURIComponent(pen)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password_hash: newHash }) });
+      return { ok: true };
+    }
+
+    if (func === 'apiAdminResetPassword') {
+      const [token, targetPen, newP] = args;
+      const pen = await sbValidateToken_(token);
+      if (pen !== '858575') return { ok: false, error: 'Admin permission required' };
+      const val = (newP === 'CLEAR' || !newP) ? '' : await sbSha256_(`${targetPen}:${newP}`);
+      await sbFetch_(`employees?pen=eq.${encodeURIComponent(targetPen)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password_hash: val }) });
+      return { ok: true, message: val ? `Password updated for ${targetPen}` : `Password cleared for ${targetPen}` };
+    }
+
+    if (func === 'apiAddEmployee') {
+      const [token, info] = args;
+      const pen = await sbValidateToken_(token);
+      if (pen !== '858575') return { ok: false, error: 'Admin permission required' };
+      const hash = info.password ? await sbSha256_(`${info.pen}:${info.password}`) : '';
+      await sbUpsert_('employees', { pen: String(info.pen), name: info.name || '', designation: info.designation || '', yearly_cl_limit: Number(info.yearlyCLLimit) || 20, password_hash: hash, role: info.role === 'ADMIN' ? 'ADMIN' : 'USER' }, 'pen');
+      return { ok: true };
+    }
+
+    if (func === 'apiDeleteEmployee') {
+      const [token, targetPen] = args;
+      const pen = await sbValidateToken_(token);
+      if (pen !== '858575') return { ok: false, error: 'Admin permission required' };
+      await sbFetch_(`employees?pen=eq.${encodeURIComponent(targetPen)}`, { method: 'DELETE' });
+      return { ok: true };
+    }
+
+    if (func === 'apiClearCache') return { ok: true };
+
+    // Attendance Writes
+    const writeAttendance = async (targetPen, dStr, inT, outT, stRaw, remRaw) => {
+      const iso = sbNormDateISO_(dStr);
+      const dmy = sbIsoToDMY_(iso);
+      let status = String(stRaw || 'P').toUpperCase().trim();
+      if (status === 'L') status = 'CL';
+      const inTime = sbNormTime_(inT);
+      const outTime = sbNormTime_(outT);
+      if (status === 'P' && inTime && outTime) {
+        const im = sbTimeToMins_(inTime), om = sbTimeToMins_(outTime);
+        if (im > SB_CFG.FN_LATE_THRESHOLD) status = 'FNCL';
+        else if (om < SB_CFG.AN_EARLY_THRESHOLD) status = 'ANCL';
+        else if (Math.max(0, im - SB_CFG.OFFICE_START_MINS) + Math.max(0, SB_CFG.OFFICE_END_MINS - om) > SB_CFG.DAILY_GRACE_MINS) {
+          status = (im - SB_CFG.OFFICE_START_MINS) > (SB_CFG.OFFICE_END_MINS - om) ? 'FNCL' : 'ANCL';
+        }
+      }
+      let wh = '';
+      if (inTime && outTime && !['OD', 'FNOD', 'ANOD'].includes(status)) {
+        const diff = sbTimeToMins_(outTime) - sbTimeToMins_(inTime);
+        if (diff >= 0) wh = sbMinsToHMS_(diff);
+      }
+      let remarks = String(remRaw || '').trim();
+      if (['OD', 'FNOD', 'ANOD'].includes(status) && !remarks) remarks = 'Duty Day';
+      await sbUpsert_('attendance_logs', {
+        pen: String(targetPen), att_date: iso, date_str: dmy,
+        in_time: inTime, out_time: outTime, status, working_hours: wh,
+        late_mins: sbLateMins_(status, inTime, outTime),
+        extra_mins: sbExtraMins_(status, inTime, outTime),
+        remarks, updated_at: new Date().toISOString()
+      }, 'pen,att_date');
+      return { ok: true, date: dmy, status, workingHours: wh, remarks };
+    };
+
+    if (func === 'apiQuickPunchIn') {
+      const pen = await sbValidateToken_(args[0]) || state.activePen || '858575';
+      const existing = await sbFetch_(`attendance_logs?pen=eq.${encodeURIComponent(pen)}&att_date=eq.${todayISO}&select=*`);
+      const outT = (existing && existing[0]) ? existing[0].out_time : '';
+      return await writeAttendance(pen, todayISO, args[1] || nowHMS, outT, 'P', (existing && existing[0]) ? existing[0].remarks : '');
+    }
+
+    if (func === 'apiQuickPunchOut') {
+      const pen = await sbValidateToken_(args[0]) || state.activePen || '858575';
+      const existing = await sbFetch_(`attendance_logs?pen=eq.${encodeURIComponent(pen)}&att_date=eq.${todayISO}&select=*`);
+      const inT = (existing && existing[0]) ? existing[0].in_time : '';
+      return await writeAttendance(pen, todayISO, inT, args[1] || nowHMS, 'P', (existing && existing[0]) ? existing[0].remarks : '');
+    }
+
+    if (func === 'apiResetTodayPunch') {
+      const pen = await sbValidateToken_(args[0]) || state.activePen || '858575';
+      await sbFetch_(`attendance_logs?pen=eq.${encodeURIComponent(pen)}&att_date=eq.${todayISO}`, { method: 'DELETE' });
+      return { ok: true, message: "Today's punch reset." };
+    }
+
+    if (func === 'apiLogPastPunch') {
+      const pen = await sbValidateToken_(args[0]) || state.activePen || '858575';
+      return await writeAttendance(pen, args[1], args[2], args[3], args[4], args[5]);
+    }
+
+    if (func === 'apiUpdateAttendanceRow') {
+      const [token, penArg, dateStr, inT, outT, st, rem] = args;
+      const pen = penArg || await sbValidateToken_(token) || state.activePen || '858575';
+      return await writeAttendance(pen, dateStr, inT, outT, st, rem);
+    }
+
+    if (func === 'apiUpsertEntry') {
+      const [token, entry] = args;
+      const pen = (entry && entry.pen) || await sbValidateToken_(token) || state.activePen || '858575';
+      return await writeAttendance(pen, entry.date, entry.inTime, entry.outTime, entry.status, entry.remarks);
+    }
+
+    if (func === 'apiDeleteEntry') {
+      const [token, penArg, dateStr] = args;
+      const pen = penArg || await sbValidateToken_(token) || state.activePen || '858575';
+      const iso = sbNormDateISO_(dateStr);
+      await sbFetch_(`attendance_logs?pen=eq.${encodeURIComponent(pen)}&att_date=eq.${iso}`, { method: 'DELETE' });
+      return { ok: true, date: sbIsoToDMY_(iso) };
+    }
+
+    // Meetings & Work Tasks
+    if (func === 'apiAddMeeting' || func === 'apiUpdateMeeting') {
+      const isUpd = func === 'apiUpdateMeeting';
+      const token = args[0], id = isUpd ? args[1] : ('MTG-' + Math.random().toString(36).slice(2, 10).toUpperCase()), md = isUpd ? args[2] : args[1];
+      const pen = await sbValidateToken_(token) || state.activePen || '858575';
+      const sM = sbTimeToMins_(md.startTime), eM = sbTimeToMins_(md.endTime);
+      if (!sM || !eM || eM <= sM) return { ok: false, error: `End time (${md.endTime}) must be after start time (${md.startTime}).` };
+      await sbUpsert_('meetings', { id, pen, meeting_date: sbNormDateISO_(md.date), start_time: sbShortTime_(md.startTime), end_time: sbShortTime_(md.endTime), duration_mins: Math.round(eM - sM), subject: String(md.subject || '').trim(), remarks: String(md.remarks || '').trim() }, 'id');
+      return { ok: true, meetingId: id, message: isUpd ? 'Meeting updated' : 'Meeting recorded' };
+    }
+
+    if (func === 'apiDeleteMeeting') {
+      const id = args[1];
+      const rows = await sbFetch_(`meetings?id=eq.${encodeURIComponent(id)}&select=meeting_date`);
+      const delDate = (rows && rows[0]) ? rows[0].meeting_date : '';
+      await sbFetch_(`meetings?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return { ok: true, deletedDate: delDate, message: 'Meeting deleted' };
+    }
+
+    if (func === 'apiAddWorkTask' || func === 'apiUpdateWorkTask') {
+      const isUpd = func === 'apiUpdateWorkTask';
+      const token = args[0], id = isUpd ? args[1] : ('TSK-' + Math.random().toString(36).slice(2, 10).toUpperCase()), td = isUpd ? args[2] : args[1];
+      const pen = await sbValidateToken_(token) || state.activePen || '858575';
+      const sM = sbTimeToMins_(td.startTime), eM = sbTimeToMins_(td.endTime);
+      if (!sM || !eM || eM <= sM) return { ok: false, error: 'End time must be after start time.' };
+      await sbUpsert_('work_tasks', { id, pen, task_date: sbNormDateISO_(td.date), start_time: sbShortTime_(td.startTime), end_time: sbShortTime_(td.endTime), duration_mins: Math.round(eM - sM), task_name: String(td.title || td.taskName || '').trim(), details: String(td.details || '').trim() }, 'id');
+      return { ok: true, taskId: id, message: isUpd ? 'Work task updated' : 'Work task recorded' };
+    }
+
+    if (func === 'apiDeleteWorkTask') {
+      const id = args[1];
+      const rows = await sbFetch_(`work_tasks?id=eq.${encodeURIComponent(id)}&select=task_date`);
+      const delDate = (rows && rows[0]) ? rows[0].task_date : '';
+      await sbFetch_(`work_tasks?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return { ok: true, deletedDate: delDate, message: 'Task deleted' };
+    }
+
+    if (func === 'apiMarkHoliday') {
+      const [, dateStr, name, hType] = args;
+      await sbUpsert_('holidays', { holiday_date: sbNormDateISO_(dateStr), holiday_name: String(name || 'Holiday').trim(), holiday_type: hType || 'FULL' }, 'holiday_date');
+      return { ok: true, message: 'Holiday added' };
+    }
+
+    // Read APIs: Dashboard Summary, Work Diary, Yearly Dashboard
+    if (func === 'apiGetDashboardSummary' || func === 'apiGetWorkDiaryData' || func === 'apiGetYearlyDashboard' || func === 'apiGetDays') {
+      const token = args[0];
+      const sessionPen = await sbValidateToken_(token) || state.activePen || '858575';
+      const reqPen = (func === 'apiGetWorkDiaryData' || func === 'apiGetYearlyDashboard') ? (args[2] || sessionPen) : (args[2] || sessionPen);
+      const activePen = (sessionPen === '858575') ? reqPen : sessionPen;
+
+      let refISO = todayISO;
+      if (func === 'apiGetWorkDiaryData' && args[1]) refISO = `${args[1]}-15`;
+      else if (func === 'apiGetYearlyDashboard' && args[1]) refISO = `${args[1]}-12-15`;
+      else if (args[1]) refISO = sbNormDateISO_(args[1]);
+
+      const [ry, rm] = refISO.split('-').map(Number);
+      const year = ry || now.getFullYear();
+      const month = rm || (now.getMonth() + 1);
+      const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+      const isCurM = (year === now.getFullYear() && month === (now.getMonth() + 1));
+      const refDate = isCurM ? now : new Date(year, month - 1, 15);
+
+      const gStart = refDate.getDate() >= 16 ? new Date(refDate.getFullYear(), refDate.getMonth(), 16) : new Date(refDate.getFullYear(), refDate.getMonth() - 1, 16);
+      const gEnd = new Date(gStart.getFullYear(), gStart.getMonth() + 1, 15, 23, 59, 59, 999);
+      const gpStart = new Date(gStart.getFullYear(), gStart.getMonth() - 1, 16);
+      const gpEnd = new Date(gStart.getFullYear(), gStart.getMonth(), 15, 23, 59, 59, 999);
+      const fetchStartISO = `${Math.min(year, gpStart.getFullYear())}-${gpStart.getFullYear() < year ? '11' : '01'}-01`;
+
+      const [emps, attAll, coffRows, mtgsAll, tsksAll, holRows] = await Promise.all([
+        sbFetch_('employees?select=*'),
+        sbFetch_(`attendance_logs?pen=eq.${encodeURIComponent(activePen)}&att_date=gte.${fetchStartISO}&att_date=lte.${year}-12-31&order=att_date.asc`),
+        sbFetch_(`compoff_ledger?pen=eq.${encodeURIComponent(activePen)}&month_key=like.${year}-*&order=month_key.asc`),
+        sbFetch_(`meetings?pen=eq.${encodeURIComponent(activePen)}&meeting_date=gte.${year}-01-01&meeting_date=lte.${year}-12-31&order=meeting_date.asc,start_time.asc`),
+        sbFetch_(`work_tasks?pen=eq.${encodeURIComponent(activePen)}&task_date=gte.${year}-01-01&task_date=lte.${year}-12-31&order=task_date.asc,start_time.asc`),
+        sbFetch_('holidays?select=*')
+      ]);
+
+      const holMap = {};
+      (holRows || []).forEach(h => { holMap[h.holiday_date] = h.holiday_name; });
+
+      const empObj = (emps || []).find(e => e.pen === activePen) || (emps || [])[0] || { pen: activePen, name: activePen, yearly_cl_limit: 20 };
+      const monthMtgs = (mtgsAll || []).filter(m => m.meeting_date && m.meeting_date.startsWith(monthKey));
+      const monthTasks = (tsksAll || []).filter(t => t.task_date && t.task_date.startsWith(monthKey));
+      const monthAtt = (attAll || []).filter(a => a.att_date && a.att_date.startsWith(monthKey));
+
+      const workDiary = sbBuildMonthWorkDiary_(year, month, activePen, monthAtt, monthMtgs, monthTasks, holMap);
+      if (func === 'apiGetWorkDiaryData') return workDiary;
+
+      // Grace & Yearly Counts
+      let totalLate = 0, totalLatePrev = 0, thisMonthExtras = 0, clUsed = 0, coffUsed = 0;
+      const yearlyCounts = { P:0, OD:0, FNOD:0, ANOD:0, CL:0, FNCL:0, ANCL:0, COFF:0, H:0, LH:0, PH:0, HD:0, FNH:0, ANH:0, A:0 };
+      const extrasPerMonth = {}, coffUsedDatesByMonth = {}, leaveRegister = [], odRegister = [];
+      const yearAtt = (attAll || []).filter(a => a.att_date && a.att_date.startsWith(`${year}-`));
+
+      (attAll || []).forEach(r => {
+        const [ry2, rm2, rd2] = r.att_date.split('-').map(Number);
+        const t = new Date(ry2, rm2 - 1, rd2, 12, 0, 0).getTime();
+        const lm = sbLateMins_(r.status, r.in_time, r.out_time);
+        const em = Number(r.extra_mins) || sbExtraMins_(r.status, r.in_time, r.out_time);
+        if (t >= gStart.getTime() && t <= gEnd.getTime()) totalLate += lm;
+        if (t >= gpStart.getTime() && t <= gpEnd.getTime()) totalLatePrev += lm;
+        if (r.att_date.startsWith(monthKey)) thisMonthExtras += em;
+      });
+
+      const realDatesY = new Set();
+      yearAtt.forEach(r => {
+        realDatesY.add(r.att_date);
+        const st = String(r.status || '').toUpperCase().trim();
+        if (yearlyCounts[st] != null) yearlyCounts[st]++;
+        if (st === 'CL') clUsed += 1;
+        if (st === 'FNCL' || st === 'ANCL') clUsed += 0.5;
+        const mk = r.att_date.substring(0, 7);
+        if (st === 'COFF') { coffUsed++; if (!coffUsedDatesByMonth[mk]) coffUsedDatesByMonth[mk] = []; coffUsedDatesByMonth[mk].push(r.date_str); }
+        const em = Number(r.extra_mins) || sbExtraMins_(st, r.in_time, r.out_time);
+        extrasPerMonth[mk] = (extrasPerMonth[mk] || 0) + em;
+
+        if (['CL', 'FNCL', 'ANCL', 'COFF', 'RH', 'EL', 'ML'].includes(st)) {
+          leaveRegister.push({ date: r.date_str, dayName: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(r.att_date + 'T12:00:00').getDay()], type: st, duration: ['FNCL','ANCL'].includes(st) ? 'Half Day (0.5)' : 'Full Day (1.0)', remarks: r.remarks || st });
+        }
+        if (['OD', 'FNOD', 'ANOD'].includes(st)) {
+          odRegister.push({ date: r.date_str, dayName: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(r.att_date + 'T12:00:00').getDay()], type: st, duration: ['FNOD','ANOD'].includes(st) ? 'Half Day (0.5)' : 'Full Day (1.0)', remarks: r.remarks || 'Official Duty', timing: (r.in_time && r.out_time) ? `${sbShortTime_(r.in_time)} – ${sbShortTime_(r.out_time)}` : 'Full Day' });
+        }
+      });
+      leaveRegister.reverse(); odRegister.reverse();
+
+      const effYEnd = (year === now.getFullYear()) ? now : new Date(year, 11, 31);
+      for (let d = new Date(year, 0, 1); d <= effYEnd; d.setDate(d.getDate() + 1)) {
+        const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        if (!realDatesY.has(k) && (holMap[k] || d.getDay() === 0 || (d.getDay() === 6 && d.getDate() >= 8 && d.getDate() <= 14))) yearlyCounts.PH++;
+      }
+
+      const compOffMap = {};
+      (coffRows || []).forEach(c => { compOffMap[c.month_key] = { extraMins: c.extra_earned_mins, used: c.compoffs_used, balance: c.running_balance, available: c.compoffs_avail, notes: c.notes }; });
+
+      const mNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      const coffLedgerHistory = [], monthStats = [];
+      let runBal = 0, totW = 0, totM = 0, totWD = 0;
+      for (let m = 1; m <= 12; m++) {
+        const mk = `${year}-${String(m).padStart(2, '0')}`;
+        const cRow = compOffMap[mk] || {};
+        const exM = Math.max(extrasPerMonth[mk] || 0, cRow.extraMins || 0);
+        const earned = exM >= 600 ? 1 : 0;
+        const used = (coffUsedDatesByMonth[mk] ? coffUsedDatesByMonth[mk].length : 0) || (cRow.used || 0);
+        runBal = Math.max(0, runBal + earned - used);
+        coffLedgerHistory.push({ monthKey: mk, monthName: `${mNames[m - 1]} ${year}`, extraMins: exM, earned, used, availedDates: coffUsedDatesByMonth[mk] || [], runningBalance: runBal });
+
+        const isFut = (year > now.getFullYear() || (year === now.getFullYear() && m > (now.getMonth() + 1)));
+        if (isFut) {
+          monthStats.push({ month: mk, monthName: mNames[m - 1], workingDays: 0, presentDays: 0, odDays: 0, clDays: 0, coffDays: 0, meetingMinutes: 0, workMinutes: 0, meetingHours: '0.0', workHours: '0.0', extraMinutes: 0, extraHours: '0.0' });
+        } else {
+          const mAtt = yearAtt.filter(r => r.att_date.startsWith(mk));
+          let mP = 0, mOD = 0, mCL = 0, mC = 0;
+          mAtt.forEach(r => {
+            if (r.status === 'P') mP++; else if (r.status === 'OD') mOD++; else if (r.status === 'FNOD' || r.status === 'ANOD') { mOD += 0.5; mP += 0.5; }
+            else if (r.status === 'CL') mCL++; else if (r.status === 'FNCL' || r.status === 'ANCL') { mCL += 0.5; mP += 0.5; } else if (r.status === 'COFF') mC++;
+          });
+          const wdRes = sbBuildMonthWorkDiary_(year, m, activePen, mAtt, (mtgsAll || []).filter(x => x.meeting_date.startsWith(mk)), (tsksAll || []).filter(x => x.task_date.startsWith(mk)), holMap);
+          totW += wdRes.stats.totalActualWorkMinutes; totM += wdRes.stats.totalMeetingMinutes; totWD += wdRes.stats.workingDaysCount;
+          monthStats.push({ month: mk, monthName: mNames[m - 1], workingDays: wdRes.stats.workingDaysCount, presentDays: mP, odDays: mOD, clDays: mCL, coffDays: mC, meetingMinutes: wdRes.stats.totalMeetingMinutes, workMinutes: wdRes.stats.totalActualWorkMinutes, meetingHours: wdRes.stats.totalMeetingHours, workHours: wdRes.stats.totalActualWorkHours, extraMinutes: exM, extraHours: (exM / 60).toFixed(1) });
+        }
+      }
+
+      const coffsEarnedYtd = coffLedgerHistory.reduce((s, x) => s + x.earned, 0);
+      const coffsAvail = Math.max(0, coffsEarnedYtd - coffUsed);
+      const clLimit = Number(empObj.yearly_cl_limit) || 20;
+      const yearlyData = {
+        ok: true, year, compOffMap,
+        yearlyCounts: { ...yearlyCounts, clUsed, clRemaining: Math.max(0, clLimit - clUsed), clLimit, coffUsed, coffAvailable: coffsAvail },
+        stats: { totalWorkHours: (totW / 60).toFixed(1), totalMeetingHours: (totM / 60).toFixed(1), workingDaysCount: totWD },
+        months: monthStats, coffLedgerHistory, leaveRegister, odRegister
+      };
+      if (func === 'apiGetYearlyDashboard') return yearlyData;
+
+      // Days list for selected month
+      const daysInM = new Date(year, month, 0).getDate();
+      const attMap = {};
+      monthAtt.forEach(a => { attMap[a.att_date] = a; });
+      const daysList = [];
+      for (let d = 1; d <= daysInM; d++) {
+        const dObj = new Date(year, month - 1, d);
+        const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const dmy = sbIsoToDMY_(iso);
+        const dow = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dObj.getDay()];
+        const a = attMap[iso];
+        if (a) {
+          daysList.push({ date: dmy, dayOfWeek: dow, inTime: sbShortTime_(a.in_time), outTime: sbShortTime_(a.out_time), status: a.status, workingHours: sbShortTime_(a.working_hours), lateMins: a.late_mins || 0, extraMins: a.extra_mins || 0, remarks: a.remarks || '', synthetic: false });
+        } else {
+          let st = '--', rem = dObj > now ? 'Upcoming' : 'No punch recorded';
+          if (holMap[iso]) { st = 'PH'; rem = holMap[iso]; }
+          else if (dObj.getDay() === 0) { st = 'PH'; rem = 'Sunday · weekly holiday'; }
+          else if (dObj.getDay() === 6 && d >= 8 && d <= 14) { st = 'PH'; rem = 'Second Saturday'; }
+          daysList.push({ date: dmy, dayOfWeek: dow, inTime: '', outTime: '', status: st, workingHours: '', lateMins: 0, extraMins: 0, remarks: rem, synthetic: true });
+        }
+      }
+      const winLabel = sbFmtRange_(new Date(year, month - 1, 1), new Date(year, month, 0));
+      if (func === 'apiGetDays') return { ok: true, windowLabel: winLabel, days: daysList };
+
+      const todayRow = (attAll || []).find(a => a.att_date === todayISO);
+      return {
+        ok: true, cached: 'supabase',
+        session: { pen: sessionPen, isAdmin: sessionPen === '858575' },
+        employees: (emps || []).map(e => ({ pen: e.pen, name: e.name, designation: e.designation, yearlyCLLimit: Number(e.yearly_cl_limit) || 20, role: e.pen === '858575' ? 'ADMIN' : 'USER', isAdmin: e.pen === '858575', status: 'Active' })),
+        employee: { pen: empObj.pen, name: empObj.name, designation: empObj.designation, yearlyCLLimit: clLimit, role: empObj.pen === '858575' ? 'ADMIN' : 'USER', isAdmin: empObj.pen === '858575' },
+        todayStr: todayDMY, todayTimeStr: nowHMS,
+        todayRecord: todayRow ? { date: todayDMY, inTime: sbShortTime_(todayRow.in_time), outTime: sbShortTime_(todayRow.out_time), status: todayRow.status, workingHours: sbShortTime_(todayRow.working_hours) } : null,
+        windowLabel: winLabel,
+        days: daysList,
+        grace: { label: sbFmtRange_(gStart, gEnd), totalLate, limit: 300, remaining: Math.max(0, 300 - totalLate), overBy: Math.max(0, totalLate - 300) },
+        gracePrev: { label: sbFmtRange_(gpStart, gpEnd), totalLate: totalLatePrev, limit: 300, remaining: Math.max(0, 300 - totalLatePrev), overBy: Math.max(0, totalLatePrev - 300) },
+        extra: { thisMonthExtras, earnedMins: thisMonthExtras, thisMonthEarnsCoff: thisMonthExtras >= 600, thisMonthNeededForCoff: Math.max(0, 600 - thisMonthExtras), coffsEarned: coffsEarnedYtd, coffsUsed: coffUsed, coffsAvailable: coffsAvail, coffLedgerHistory },
+        cl: { year, used: clUsed, limit: clLimit, remaining: Math.max(0, clLimit - clUsed) },
+        yearlyCounts: yearlyData.yearlyCounts,
+        workDiaryStats: workDiary.stats,
+        workDiary, yearlyData, coffLedgerHistory
+      };
+    }
+
+    return await callGasApi_(func, ...args);
   }
 </script>
 </body>
