@@ -1264,6 +1264,62 @@
 
     </div>
 
+    <!-- 4. SUMMARY TODAY: MEETINGS TODAY & GOOGLE TASKS (PRIORITY PLANNER) -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 16px;">
+
+      <!-- Left: Meetings Today -->
+      <div class="card" style="display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="width: 28px; height: 28px; border-radius: 8px; background: #f3e8ff; color: #7e22ce; display: inline-flex; align-items: center; justify-content: center;">
+              <svg style="width: 15px; height: 15px;"><use href="#icon-video"></use></svg>
+            </span>
+            <div>
+              <div style="font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: var(--text-main); text-transform: uppercase;">Meetings Today</div>
+              <div id="quickTodayMeetingsSub" style="font-size: 11px; color: var(--text-muted);">Calendar &amp; logged meetings</div>
+            </div>
+          </div>
+          <button onclick="openScheduleEventModal()" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 4px 10px;">+ Schedule</button>
+        </div>
+        <div id="quickTodayMeetingsList" style="display: flex; flex-direction: column; gap: 8px;">
+          <div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px;">Loading today's meetings...</div>
+        </div>
+      </div>
+
+      <!-- Right: Google Tasks with 4-Level Priority -->
+      <div class="card" style="display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="width: 28px; height: 28px; border-radius: 8px; background: #dbeafe; color: #1d4ed8; display: inline-flex; align-items: center; justify-content: center;">
+              <svg style="width: 15px; height: 15px;"><use href="#icon-check"></use></svg>
+            </span>
+            <div>
+              <div style="font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: var(--text-main); text-transform: uppercase;">Google Tasks</div>
+              <div id="quickGTasksSub" style="font-size: 11px; color: var(--text-muted);">4-Level Priority Planner</div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <button onclick="loadGoogleTasks(true)" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 4px 8px;" title="Refresh Google Tasks">↻</button>
+            <button onclick="openGTaskModal()" class="btn btn-primary btn-sm" style="font-size: 11px; padding: 4px 10px;">+ Add Task</button>
+          </div>
+        </div>
+
+        <!-- Priority Filter Pills -->
+        <div id="gtaskFilterPills" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <button onclick="setGTaskPriorityFilter('ALL')" data-gtfilter="ALL" class="btn btn-sm" style="font-size: 11px; padding: 3px 9px; border-radius: 999px; background: var(--primary); color: #fff;">All</button>
+          <button onclick="setGTaskPriorityFilter('Level 1')" data-gtfilter="Level 1" class="btn btn-sm" style="font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #fee2e2; color: #b91c1c;">Level 1</button>
+          <button onclick="setGTaskPriorityFilter('Level 2')" data-gtfilter="Level 2" class="btn btn-sm" style="font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #ffedd5; color: #c2410c;">Level 2</button>
+          <button onclick="setGTaskPriorityFilter('Intermediate')" data-gtfilter="Intermediate" class="btn btn-sm" style="font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #dbeafe; color: #1d4ed8;">Intermediate</button>
+          <button onclick="setGTaskPriorityFilter('Long Term')" data-gtfilter="Long Term" class="btn btn-sm" style="font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #f3e8ff; color: #7e22ce;">Long Term</button>
+        </div>
+
+        <div id="quickGTasksList" style="display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto;">
+          <div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px;">Loading Google Tasks...</div>
+        </div>
+      </div>
+
+    </div>
+
   </section>
 
   <!-- ===================================================================== -->
@@ -2756,6 +2812,46 @@
   </div>
 </div>
 
+<!-- 11. ADD / EDIT GOOGLE TASK MODAL (WITH 4-LEVEL PRIORITY) -->
+<div id="modalGTask" class="modal-overlay">
+  <div class="modal-box">
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
+      <h3 id="modalGTaskTitle" style="font-size: 16px; font-weight: 800;">Add Google Task</h3>
+      <button onclick="closeModal('modalGTask')" class="btn btn-secondary btn-icon" style="border: none;"><svg style="width: 16px; height: 16px;"><use href="#icon-close"></use></svg></button>
+    </div>
+    <form onsubmit="handleSaveGTask(event)">
+      <input type="hidden" id="gtaskId">
+      <div class="form-group">
+        <label class="form-label">Task Title</label>
+        <input type="text" id="gtaskTitleInput" class="form-input" placeholder="e.g. Finalize monthly inspection report" required>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div class="form-group">
+          <label class="form-label">Priority Level</label>
+          <select id="gtaskPriority" class="form-select">
+            <option value="Level 1">Level 1 (Urgent / Top)</option>
+            <option value="Level 2">Level 2 (High)</option>
+            <option value="Intermediate" selected>Intermediate (Normal)</option>
+            <option value="Long Term">Long Term (Strategic)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Due Date (Optional)</label>
+          <input type="date" id="gtaskDue" class="form-input">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Notes (Optional)</label>
+        <textarea id="gtaskNotes" class="form-textarea" rows="2" placeholder="Additional context or checklist details..."></textarea>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px;">
+        <button type="button" onclick="closeModal('modalGTask')" class="btn btn-secondary">Cancel</button>
+        <button type="submit" id="btnSaveGTask" class="btn btn-primary">Save to Google Tasks</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- ========================================================================= -->
 <!-- JAVASCRIPT: PURE LEAN LOGIC, REST API / GAS RUNNER, STAGED DATA LOADING     -->
 <!-- ========================================================================= -->
@@ -2818,6 +2914,10 @@
     'apiScheduleCalendarEvent',
     'apiUpdateCalendarEvent',
     'apiDeleteCalendarEvent',
+    'apiGetGoogleTasks',
+    'apiAddGoogleTask',
+    'apiUpdateGoogleTask',
+    'apiDeleteGoogleTask',
     'syncGoogleCalendar',
     'apiGenerateMonthlyPdf'
   ]);
@@ -3462,6 +3562,8 @@
 
         // 2. Render attendance KPIs with latest data
         renderAttendanceKPIsFromSummary(res);
+        if (typeof renderQuickTodayMeetings === 'function') renderQuickTodayMeetings();
+        if (typeof loadGoogleTasks === 'function' && !state.googleTasks) loadGoogleTasks();
 
         // 3. Immediately update work diary timeline, stats and charts!
         if (state.workDiary && state.workDiary.ok) {
@@ -3691,6 +3793,7 @@
     let clCount = 0;
     let coffCount = 0;
     let absCount = 0;
+    let otherLeaveCount = 0;
 
     if (state.days && state.days.length > 0) {
       state.days.forEach(d => {
@@ -3713,6 +3816,7 @@
         else if (['CL'].includes(s)) clCount++;
         else if (['FNCL', 'ANCL'].includes(s)) { clCount += 0.5; presCount += 0.5; }
         else if (['COFF'].includes(s)) coffCount++;
+        else if (['EL', 'CML', 'ML'].includes(s)) otherLeaveCount++;
         else if (s === 'A' || s === 'ABSENT') absCount++;
       });
     } else {
@@ -3724,6 +3828,7 @@
         odCount = (mCounts.OD || mCounts.OnDuty || 0) + (mCounts.FNOD || 0) + (mCounts.ANOD || 0);
         clCount = (mCounts.CL || 0) + 0.5 * ((mCounts.FNCL || 0) + (mCounts.ANCL || 0));
         coffCount = mCounts.COFF || 0;
+        otherLeaveCount = (mCounts.EL || 0) + (mCounts.CML || 0) + (mCounts.ML || 0);
         absCount = mCounts.A || mCounts.Absent || 0;
       }
     }
@@ -3750,7 +3855,7 @@
     if (abs) abs.innerText = absCount;
 
     // Card 5: LEAVE (total leaves taken this month) - replaced total hours per user requirement
-    const totalLeaves = clCount + coffCount;
+    const totalLeaves = clCount + coffCount + otherLeaveCount;
     const leaveEl = document.getElementById('attKpiLeave');
     if (leaveEl) leaveEl.innerText = totalLeaves;
 
@@ -4751,6 +4856,7 @@
         if (nxtEl) nxtEl.innerText = 'No meetings or custom tasks logged today';
       }
     } catch (eT) {}
+    if (typeof renderQuickTodayMeetings === 'function') renderQuickTodayMeetings();
 
     const c = document.getElementById('timelineContainer');
     c.innerHTML = '';
@@ -5266,7 +5372,7 @@
       if (st === 'P') { cellBg = '#dcfce7'; textCol = '#15803d'; }
       else if (st === 'PH' || st === 'HOLIDAY' || st === 'H') { cellBg = '#ffedd5'; textCol = '#c2410c'; }
       else if (st === 'OD' || st === 'FNOD' || st === 'ANOD') { cellBg = '#cffafe'; textCol = '#0e7490'; }
-      else if (st === 'A' || st === 'CL' || st === 'COFF' || st === 'FNCL' || st === 'ANCL') { cellBg = '#fee2e2'; textCol = '#b91c1c'; }
+      else if (['A', 'CL', 'COFF', 'FNCL', 'ANCL', 'EL', 'CML', 'RH', 'ML'].includes(st)) { cellBg = '#fee2e2'; textCol = '#b91c1c'; }
 
       const padDay = String(dayNum).padStart(2, '0');
       const padMonth = String(month).padStart(2, '0');
@@ -5287,7 +5393,7 @@
       };
       grid.appendChild(cell);
 
-      if (['CL', 'OD', 'COFF', 'FNCL', 'ANCL', 'A'].includes(st)) {
+      if (['CL', 'OD', 'FNOD', 'ANOD', 'COFF', 'FNCL', 'ANCL', 'EL', 'CML', 'RH', 'ML', 'A'].includes(st)) {
         leaveCount++;
         if (stream) {
           const item = document.createElement('div');
@@ -6702,6 +6808,279 @@
     } else {
       container.innerHTML = '';
       upcomingEvents.forEach(ev => container.appendChild(buildEventCard(ev, false)));
+    }
+    if (typeof renderQuickTodayMeetings === 'function') renderQuickTodayMeetings();
+  }
+
+  // =========================================================================
+  // QUICK ACTIONS: SUMMARY TODAY (MEETINGS TODAY & GOOGLE TASKS)
+  // =========================================================================
+  state.googleTasks = null;
+  state.gtaskFilter = 'ALL';
+
+  function renderQuickTodayMeetings() {
+    const listEl = document.getElementById('quickTodayMeetingsList');
+    const subEl = document.getElementById('quickTodayMeetingsSub');
+    if (!listEl) return;
+
+    const now = new Date();
+    const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const items = [];
+    const seenKeys = new Set();
+
+    // 1. Logged / Work Diary meetings for today
+    if (state.workDiary && Array.isArray(state.workDiary.dailyDiaries)) {
+      const td = state.workDiary.dailyDiaries.find(d => d.date === todayISO);
+      if (td && Array.isArray(td.timeline)) {
+        td.timeline.filter(x => x.type === 'MEETING').forEach(m => {
+          const key = `${m.startTime || ''}|${(m.title || '').toLowerCase()}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            items.push({
+              title: m.title || 'Meeting',
+              time: `${m.startTime || ''} – ${m.endTime || ''}`,
+              sortKey: m.startTime || '00:00',
+              source: 'Logged'
+            });
+          }
+        });
+      }
+    }
+
+    // 2. Google Calendar events for today (from state or localStorage cache)
+    let calEvents = state.calendarEvents;
+    if (!Array.isArray(calEvents)) {
+      try {
+        const cached = JSON.parse(localStorage.getItem('spark_cal_cache_v1') || 'null');
+        if (cached && Array.isArray(cached.events)) calEvents = cached.events;
+      } catch (e) {}
+    }
+    if (Array.isArray(calEvents)) {
+      calEvents.filter(ev => ev.date === todayISO).forEach(ev => {
+        const key = `${ev.startTime || ''}|${(ev.title || '').toLowerCase()}`;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          items.push({
+            title: ev.title || 'Calendar Event',
+            time: ev.isAllDay ? 'All Day' : `${ev.startTime} – ${ev.endTime}`,
+            sortKey: ev.startTime || '00:00',
+            location: ev.location || '',
+            source: 'Calendar'
+          });
+        }
+      });
+    }
+
+    items.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+    if (subEl) subEl.innerText = `${items.length} meeting${items.length === 1 ? '' : 's'} today (${todayISO})`;
+
+    if (items.length === 0) {
+      listEl.innerHTML = `<div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px; background: var(--bg-card-subtle); border-radius: 10px;">No meetings scheduled for today.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = items.map(m => `
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 3px solid #7e22ce;">
+        <div style="min-width: 0;">
+          <div style="font-size: 13px; font-weight: 800; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${m.title}</div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">🕒 ${m.time}${m.location ? ` · 📍 ${m.location}` : ''}</div>
+        </div>
+        <span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: #f3e8ff; color: #7e22ce; white-space: nowrap;">${m.source}</span>
+      </div>
+    `).join('');
+  }
+
+  const GTASK_PRIORITY_ORDER = { 'Level 1': 1, 'Level 2': 2, 'Intermediate': 3, 'Long Term': 4 };
+  const GTASK_PRIORITY_STYLE = {
+    'Level 1': { bg: '#fee2e2', color: '#b91c1c', border: '#ef4444' },
+    'Level 2': { bg: '#ffedd5', color: '#c2410c', border: '#f97316' },
+    'Intermediate': { bg: '#dbeafe', color: '#1d4ed8', border: '#3b82f6' },
+    'Long Term': { bg: '#f3e8ff', color: '#7e22ce', border: '#a855f7' }
+  };
+
+  async function loadGoogleTasks(forceRefresh) {
+    const listEl = document.getElementById('quickGTasksList');
+    if (!listEl) return;
+
+    const cacheKey = 'spark_gtasks_cache_v1';
+    if (!forceRefresh && !Array.isArray(state.googleTasks)) {
+      try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+        if (cached && Array.isArray(cached.tasks)) {
+          state.googleTasks = cached.tasks;
+          renderGoogleTasks();
+          forceRefresh = true;
+        }
+      } catch (eC) {}
+    }
+
+    if (!forceRefresh && Array.isArray(state.googleTasks)) {
+      renderGoogleTasks();
+      return;
+    }
+
+    if (!Array.isArray(state.googleTasks)) {
+      listEl.innerHTML = '<div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px;">Loading Google Tasks...</div>';
+    }
+
+    try {
+      const res = await callApi('apiGetGoogleTasks', state.token);
+      if (res && res.ok) {
+        state.googleTasks = res.tasks || [];
+        try { localStorage.setItem(cacheKey, JSON.stringify({ tasks: state.googleTasks, ts: Date.now() })); } catch (eS) {}
+        renderGoogleTasks();
+      } else if (!Array.isArray(state.googleTasks)) {
+        const msg = (res && res.error) ? res.error : 'Could not load Google Tasks.';
+        listEl.innerHTML = `<div style="text-align: center; padding: 16px; color: var(--danger); font-size: 12px; background: var(--bg-card-subtle); border-radius: 10px;">${msg}</div>`;
+      }
+    } catch (err) {
+      if (!Array.isArray(state.googleTasks)) {
+        listEl.innerHTML = `<div style="text-align: center; padding: 16px; color: var(--danger); font-size: 12px;">Error loading Google Tasks: ${err.message || err}</div>`;
+      }
+    }
+  }
+
+  function setGTaskPriorityFilter(level) {
+    state.gtaskFilter = level || 'ALL';
+    document.querySelectorAll('#gtaskFilterPills button').forEach(btn => {
+      const isAct = btn.getAttribute('data-gtfilter') === state.gtaskFilter;
+      btn.style.outline = isAct ? '2px solid var(--text-main)' : 'none';
+      btn.style.fontWeight = isAct ? '800' : '600';
+    });
+    renderGoogleTasks();
+  }
+
+  function renderGoogleTasks() {
+    const listEl = document.getElementById('quickGTasksList');
+    const subEl = document.getElementById('quickGTasksSub');
+    if (!listEl) return;
+
+    const all = Array.isArray(state.googleTasks) ? state.googleTasks : [];
+    const activeCount = all.filter(t => !t.completed).length;
+    if (subEl) subEl.innerText = `${activeCount} open · ${all.length - activeCount} completed`;
+
+    const tskCardEl = document.getElementById('todayViewTasks');
+    if (tskCardEl) tskCardEl.innerText = `${activeCount} Open`;
+
+    const filter = state.gtaskFilter || 'ALL';
+    let rows = filter === 'ALL' ? all.slice() : all.filter(t => t.priority === filter);
+    rows.sort((a, b) => {
+      if (a.completed !== b.completed) return a.completed ? 1 : -1;
+      const pa = GTASK_PRIORITY_ORDER[a.priority] || 3;
+      const pb = GTASK_PRIORITY_ORDER[b.priority] || 3;
+      if (pa !== pb) return pa - pb;
+      return (a.due || '9999-12-31').localeCompare(b.due || '9999-12-31');
+    });
+
+    if (rows.length === 0) {
+      listEl.innerHTML = `<div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px; background: var(--bg-card-subtle); border-radius: 10px;">No ${filter === 'ALL' ? '' : filter + ' '}Google Tasks found. Click <strong>+ Add Task</strong> to create one.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = rows.map(t => {
+      const st = GTASK_PRIORITY_STYLE[t.priority] || GTASK_PRIORITY_STYLE['Intermediate'];
+      const escId = encodeURIComponent(t.id);
+      return `
+        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg-card-subtle); border-left: 3px solid ${st.border}; opacity: ${t.completed ? '0.6' : '1'};">
+          <div style="display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 0;">
+            <input type="checkbox" ${t.completed ? 'checked' : ''} onchange="toggleGTaskStatus('${escId}', this.checked)" style="margin-top: 3px; width: 16px; height: 16px; cursor: pointer;">
+            <div style="min-width: 0; flex: 1;">
+              <div style="font-size: 13px; font-weight: 800; color: var(--text-main); text-decoration: ${t.completed ? 'line-through' : 'none'};">${t.title}</div>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px;">
+                <span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: ${st.bg}; color: ${st.color};">${t.priority}</span>
+                ${t.due ? `<span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">📅 ${t.due}</span>` : ''}
+              </div>
+              ${t.notes ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 4px; white-space: pre-wrap;">${t.notes}</div>` : ''}
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <button onclick="openGTaskModal('${escId}')" class="btn btn-secondary btn-icon" style="width: 28px; height: 28px;" title="Edit Task"><svg style="width: 12px; height: 12px;"><use href="#icon-edit"></use></svg></button>
+            <button onclick="deleteGTask('${escId}')" class="btn btn-secondary btn-icon" style="width: 28px; height: 28px; color: var(--danger);" title="Delete Task"><svg style="width: 12px; height: 12px;"><use href="#icon-trash"></use></svg></button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openGTaskModal(encodedId) {
+    const id = encodedId ? decodeURIComponent(encodedId) : '';
+    const existing = id && Array.isArray(state.googleTasks) ? state.googleTasks.find(t => t.id === id) : null;
+    document.getElementById('modalGTaskTitle').innerText = existing ? 'Edit Google Task' : 'Add Google Task';
+    document.getElementById('gtaskId').value = existing ? existing.id : '';
+    document.getElementById('gtaskTitleInput').value = existing ? existing.title : '';
+    document.getElementById('gtaskPriority').value = existing ? existing.priority : 'Intermediate';
+    document.getElementById('gtaskDue').value = existing ? (existing.due || '') : new Date().toISOString().split('T')[0];
+    document.getElementById('gtaskNotes').value = existing ? (existing.notes || '') : '';
+    openModal('modalGTask');
+  }
+
+  async function handleSaveGTask(e) {
+    e.preventDefault();
+    const id = document.getElementById('gtaskId').value;
+    const payload = {
+      title: document.getElementById('gtaskTitleInput').value.trim(),
+      priority: document.getElementById('gtaskPriority').value,
+      due: document.getElementById('gtaskDue').value,
+      notes: document.getElementById('gtaskNotes').value.trim()
+    };
+    const btn = document.getElementById('btnSaveGTask');
+    const orig = btn ? btn.innerText : 'Save to Google Tasks';
+    if (btn) { btn.disabled = true; btn.innerText = 'Saving...'; }
+
+    try {
+      const res = id
+        ? await callApi('apiUpdateGoogleTask', state.token, id, payload)
+        : await callApi('apiAddGoogleTask', state.token, payload);
+      if (res && res.ok) {
+        closeModal('modalGTask');
+        await loadGoogleTasks(true);
+      } else {
+        alert((res && res.error) ? res.error : 'Failed to save Google Task.');
+      }
+    } catch (err) {
+      alert('Error saving Google Task: ' + (err.message || err));
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerText = orig; }
+    }
+  }
+
+  async function toggleGTaskStatus(encodedId, isCompleted) {
+    const id = decodeURIComponent(encodedId);
+    const t = Array.isArray(state.googleTasks) ? state.googleTasks.find(x => x.id === id) : null;
+    if (t) {
+      t.completed = isCompleted;
+      t.status = isCompleted ? 'completed' : 'needsAction';
+      renderGoogleTasks();
+    }
+    try {
+      const res = await callApi('apiUpdateGoogleTask', state.token, id, { status: isCompleted ? 'completed' : 'needsAction' });
+      if (res && res.ok) {
+        localStorage.setItem('spark_gtasks_cache_v1', JSON.stringify({ tasks: state.googleTasks, ts: Date.now() }));
+      } else {
+        await loadGoogleTasks(true);
+      }
+    } catch (e) {
+      await loadGoogleTasks(true);
+    }
+  }
+
+  async function deleteGTask(encodedId) {
+    const id = decodeURIComponent(encodedId);
+    if (!confirm('Delete this task from Google Tasks?')) return;
+    if (Array.isArray(state.googleTasks)) {
+      state.googleTasks = state.googleTasks.filter(t => t.id !== id);
+      renderGoogleTasks();
+    }
+    try {
+      const res = await callApi('apiDeleteGoogleTask', state.token, id);
+      if (res && res.ok) {
+        localStorage.setItem('spark_gtasks_cache_v1', JSON.stringify({ tasks: state.googleTasks, ts: Date.now() }));
+      } else {
+        alert((res && res.error) ? res.error : 'Failed to delete task.');
+        await loadGoogleTasks(true);
+      }
+    } catch (err) {
+      await loadGoogleTasks(true);
     }
   }
 
