@@ -2251,6 +2251,8 @@
         <select id="pastPunchStatus" class="form-select">
           <option value="P" selected>Present (P)</option>
           <option value="OD">On Duty (OD)</option>
+          <option value="FNOD">FN On Duty (0.5)</option>
+          <option value="ANOD">AN On Duty (0.5)</option>
           <option value="CL">Casual Leave (CL)</option>
           <option value="COFF">Comp-Off (COFF)</option>
         </select>
@@ -2418,6 +2420,8 @@
           <option value="ANCL">AN Casual Leave (0.5)</option>
           <option value="COFF">Compensatory Off (COFF)</option>
           <option value="OD">On Duty (OD)</option>
+          <option value="FNOD">FN On Duty (0.5)</option>
+          <option value="ANOD">AN On Duty (0.5)</option>
           <option value="RH">Restricted Holiday (RH)</option>
           <option value="CML">Commuted Leave (CML)</option>
           <option value="EL">Earned Leave (EL)</option>
@@ -5922,23 +5926,26 @@
 
   function toggleOdFields(val) {
     const odEl = document.getElementById('odTimingFields');
-    if (odEl) odEl.style.display = (val === 'OD') ? 'grid' : 'none';
+    if (odEl) odEl.style.display = ['OD', 'FNOD', 'ANOD'].includes(val) ? 'grid' : 'none';
   }
 
   async function handleSaveLeave(e) {
     e.preventDefault();
     const stVal = document.getElementById('leaveStatus').value;
     const sDate = document.getElementById('leaveStartDate').value;
-    const eDate = document.getElementById('leaveEndDate').value;
+    const eDate = document.getElementById('leaveEndDate').value || sDate;
     const reason = document.getElementById('leaveReason').value.trim();
-    const inT = document.getElementById('odInTime')?.value || '';
-    const outT = document.getElementById('odOutTime')?.value || '';
+    const isOdType = ['OD', 'FNOD', 'ANOD'].includes(stVal);
+    const inT = isOdType ? (document.getElementById('odInTime')?.value || '') : '';
+    const outT = isOdType ? (document.getElementById('odOutTime')?.value || '') : '';
 
     const entry = {
       status: stVal,
       startDate: sDate,
       endDate: eDate,
+      date: sDate,
       reason: reason,
+      remarks: reason,
       inTime: inT,
       outTime: outT
     };
@@ -5947,11 +5954,14 @@
     closeModal('modalLeave');
 
     if (sDate && state.days && Array.isArray(state.days)) {
-      const startD = new Date(sDate);
-      const endD = eDate ? new Date(eDate) : new Date(sDate);
+      const startD = new Date(sDate + 'T12:00:00');
+      const endD = new Date(eDate + 'T12:00:00');
+      const viewPrefix = `${state.activeYear}-${state.activeMonthNumber}`;
       for (let cur = new Date(startD); cur <= endD; cur.setDate(cur.getDate() + 1)) {
         const y = cur.getFullYear();
         const m = cur.getMonth() + 1;
+        const ym = `${y}-${String(m).padStart(2, '0')}`;
+        if (ym !== viewPrefix) continue;
         const dNum = cur.getDate();
         const dmy = `${String(dNum).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
         const match = state.days.find(r => r.date === dmy || (r.date && r.date.startsWith(`${String(dNum).padStart(2, '0')}/`)));
@@ -5988,14 +5998,17 @@
     try {
       const res = await callApi('apiUpsertEntry', state.token, entry);
       if (res && res.ok) {
-        silentBackgroundRefresh();
+        state.yearlyData = null;
+        state.leaveRegister = null;
+        state.odRegister = null;
+        await loadFullData(true);
       } else {
-        console.warn('apiUpsertEntry notice:', res);
-        loadFullData();
+        alert((res && res.error) ? res.error : 'Failed to save Leave / OD.');
+        loadFullData(true);
       }
     } catch (err) {
-      console.warn('Save leave background notice:', err);
-      loadFullData();
+      alert('Error saving Leave / OD: ' + (err.message || err));
+      loadFullData(true);
     }
   }
 
@@ -7194,7 +7207,21 @@
     if (func === 'apiUpsertEntry') {
       const [token, entry] = args;
       const pen = (entry && entry.pen) || await sbValidateToken_(token) || state.activePen || '858575';
-      return await writeAttendance(pen, entry.date, entry.inTime, entry.outTime, entry.status, entry.remarks);
+      const remarksVal = (entry && (entry.remarks || entry.reason)) || '';
+      if (entry && entry.startDate) {
+        const sIso = sbNormDateISO_(entry.startDate);
+        const eIso = sbNormDateISO_(entry.endDate || entry.startDate);
+        const sD = new Date(sIso + 'T12:00:00');
+        const eD = new Date(eIso + 'T12:00:00');
+        if (eD < sD) return { ok: false, error: 'End date cannot be before start date.' };
+        let lastRes = { ok: true };
+        for (let cur = new Date(sD); cur <= eD; cur.setDate(cur.getDate() + 1)) {
+          const curIso = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+          lastRes = await writeAttendance(pen, curIso, entry.inTime, entry.outTime, entry.status, remarksVal);
+        }
+        return lastRes;
+      }
+      return await writeAttendance(pen, entry.date, entry.inTime, entry.outTime, entry.status, remarksVal);
     }
 
     if (func === 'apiDeleteEntry') {
