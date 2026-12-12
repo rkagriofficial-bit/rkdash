@@ -1,5 +1,5 @@
 // SPARK Portal Progressive Web App (PWA) Service Worker
-const CACHE_NAME = 'spark-pwa-v1.1';
+const CACHE_NAME = 'spark-pwa-v1.2';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -36,8 +36,23 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = event.request.url;
-  // Bypass caching for Apps Script Web App endpoints or non-GET requests
-  if (event.request.method !== 'GET' || url.includes('script.google.com')) {
+  // Bypass caching for Apps Script, Supabase API, or non-GET requests
+  if (event.request.method !== 'GET' || url.includes('script.google.com') || url.includes('supabase.co')) {
+    return;
+  }
+
+  // Network-first for HTML navigation so GitHub Pages updates appear immediately
+  const isHtml = event.request.mode === 'navigate' || url.endsWith('/') || url.endsWith('.html');
+  if (isHtml) {
+    event.respondWith(
+      fetch(event.request).then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+          const responseToCache = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache));
+        }
+        return networkResponse;
+      }).catch(() => caches.match(event.request))
+    );
     return;
   }
 
