@@ -241,7 +241,14 @@
     function loadLocalData() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) return JSON.parse(raw);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (!parsed.incomes || parsed.incomes.length === 0) parsed.incomes = JSON.parse(JSON.stringify(DEFAULT_DATA.incomes));
+          if (!parsed.savingsAccounts || parsed.savingsAccounts.length === 0) parsed.savingsAccounts = JSON.parse(JSON.stringify(DEFAULT_DATA.savingsAccounts));
+          if (!parsed.creditCards || parsed.creditCards.length === 0) parsed.creditCards = JSON.parse(JSON.stringify(DEFAULT_DATA.creditCards));
+          if (!parsed.expenses || parsed.expenses.length === 0) parsed.expenses = JSON.parse(JSON.stringify(DEFAULT_DATA.expenses));
+          return parsed;
+        }
       } catch (e) {}
       return JSON.parse(JSON.stringify(DEFAULT_DATA));
     }
@@ -272,16 +279,16 @@
           let needsBackfill = false;
 
           if ((d.incomes || []).length > 0) appData.incomes = d.incomes;
-          else needsBackfill = true;
+          else { appData.incomes = JSON.parse(JSON.stringify(DEFAULT_DATA.incomes)); needsBackfill = true; }
 
           if ((d.savingsAccounts || []).length > 0) appData.savingsAccounts = d.savingsAccounts;
-          else needsBackfill = true;
+          else { appData.savingsAccounts = JSON.parse(JSON.stringify(DEFAULT_DATA.savingsAccounts)); needsBackfill = true; }
 
           if ((d.creditCards || []).length > 0) appData.creditCards = d.creditCards;
-          else needsBackfill = true;
+          else { appData.creditCards = JSON.parse(JSON.stringify(DEFAULT_DATA.creditCards)); needsBackfill = true; }
 
           if ((d.expenses || []).length > 0) appData.expenses = d.expenses;
-          else needsBackfill = true;
+          else { appData.expenses = JSON.parse(JSON.stringify(DEFAULT_DATA.expenses)); needsBackfill = true; }
 
           localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
           if (needsBackfill) {
