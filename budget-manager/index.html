@@ -148,7 +148,7 @@
         { id: '4', name: 'CC Personal Loan EMI', type: 'EMI', source: 'SBI Card', ccId: 'cc1', defaultAmount: 5375, amounts: { '2026-12': 5375, '2027-01': 5375, '2027-02': 5375 }, status: {} },
         { id: '5', name: 'SBI Convert Emi', type: 'EMI', source: 'SBI Card', ccId: 'cc1', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
         { id: '6', name: 'RBL EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '7', name: 'Mobile EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 2300, amounts: { '2026-12': 2300, '2027-01': 2300, '2027-02': 0 }, status: {} },
+        { id: '7', name: 'Mobile EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 2300, emiCurrent: 5, emiTotal: 6, emiAnchorMonth: '2026-12', amounts: { '2026-12': 2300, '2027-01': 2300, '2027-02': 0 }, status: {} },
         { id: '8', name: 'Kiwi EMI', type: 'EMI', source: 'Kiwi RuPay', ccId: 'cc3', defaultAmount: 2566, amounts: { '2026-12': 2566, '2027-01': 2566, '2027-02': 2566 }, status: {} },
         { id: '9', name: 'Postpaid', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 1945, amounts: { '2026-12': 1945, '2027-01': 1945, '2027-02': 1945 }, status: {} },
         { id: '10', name: 'Kseb', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 285, amounts: { '2026-12': 285, '2027-01': 285, '2027-02': 285 }, status: {} },
@@ -340,7 +340,28 @@
       return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     }
 
+    function getEmiProgress(e, mKey) {
+      if (!e.emiTotal || !e.emiCurrent || !e.emiAnchorMonth) return null;
+      const [y, m] = mKey.split('-').map(Number);
+      const [ay, am] = e.emiAnchorMonth.split('-').map(Number);
+      const diff = (y - ay) * 12 + (m - am);
+      const num = Number(e.emiCurrent) + diff;
+      const total = Number(e.emiTotal);
+      if (num > total) return { active: false, ended: true, num, total, label: 'Ended' };
+      if (num < 1) return { active: false, ended: false, num, total, label: `Starts later` };
+      return {
+        active: true,
+        ended: false,
+        num,
+        total,
+        label: num === total ? `${num}/${total} Final` : `${num}/${total}`
+      };
+    }
+
     function getExpenseAmount(e, mKey) {
+      const prog = getEmiProgress(e, mKey);
+      if (prog && !prog.active) return 0;
+      if (e.endMonth && mKey > e.endMonth) return 0;
       if (e.amounts && e.amounts[mKey] !== undefined) return Number(e.amounts[mKey]) || 0;
       return Number(e.defaultAmount) || 0;
     }
@@ -537,6 +558,7 @@
       const actual = getExpenseActual(e, m);
       const dDate = getExpenseDate(e, m);
       const st = getExpenseStatus(e, m);
+      const prog = getEmiProgress(e, m);
       const hasActual = actual !== null && st === 'paid';
       return `
         <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
@@ -544,6 +566,7 @@
             <div class="flex items-center gap-1.5">
               <span class="text-xs font-semibold truncate ${st === 'paid' ? 'line-through text-[var(--muted)]' : ''}">${e.name}</span>
               <span class="text-xs px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted)] shrink-0">${e.type}</span>
+              ${prog ? `<span class="text-xs px-1.5 py-0.5 rounded ${prog.ended ? 'bg-[var(--error)]/15 text-[var(--error)]' : 'bg-[var(--primary)]/15 text-[var(--primary)]'} shrink-0">${prog.label}</span>` : ''}
             </div>
             <p class="text-xs text-[var(--muted)] truncate mt-0.5">
               ${e.source || 'Unassigned'}${e.ccId ? ' (in CC)' : ''} · <button onclick="openMasterForm('expense', '${e.id}')" class="underline decoration-dotted">Budget <span class="font-semibold text-[var(--fg)] tabular-nums">${fmt(budget)}</span></button>
@@ -679,15 +702,21 @@
 
       let listHtml = '';
       if (sub === 'expenses') {
-        listHtml = appData.expenses.map(e => `
+        listHtml = appData.expenses.map(e => {
+          const prog = getEmiProgress(e, ui.monthKey);
+          return `
           <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
             <div class="min-w-0">
-              <p class="text-xs font-semibold truncate">${e.name}</p>
-              <p class="text-xs text-[var(--muted)] truncate">${e.type} · ${e.source} · ${fmt(getExpenseAmount(e, ui.monthKey))}</p>
+              <div class="flex items-center gap-1.5">
+                <p class="text-xs font-semibold truncate">${e.name}</p>
+                ${prog ? `<span class="text-xs px-1.5 py-0.5 rounded bg-[var(--primary)]/15 text-[var(--primary)] shrink-0">${prog.label}</span>` : ''}
+              </div>
+              <p class="text-xs text-[var(--muted)] truncate">${e.type} · ${e.source} · ${fmt(getExpenseAmount(e, ui.monthKey))}${e.endMonth ? ` · Ends ${formatMonthLabel(e.endMonth)}` : ''}</p>
             </div>
             <button onclick="openMasterForm('expense', '${e.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
           </div>
-        `).join('');
+        `;
+        }).join('');
       } else if (sub === 'cards') {
         listHtml = appData.creditCards.map(cc => `
           <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
@@ -907,9 +936,12 @@
       const inputCls = 'w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none';
 
       if (kind === 'expense') {
-        const item = isNew ? { name: '', type: 'EMI', source: appData.savingsAccounts[0]?.name || 'Primary Savings', defaultAmount: 0 } : appData.expenses.find(e => e.id === id);
+        const item = isNew ? { name: '', type: 'EMI', source: appData.savingsAccounts[0]?.name || 'Primary Savings', defaultAmount: 0, endMonth: '', emiCurrent: '', emiTotal: '', emiAnchorMonth: '' } : appData.expenses.find(e => e.id === id);
         const sources = [...appData.savingsAccounts.map(a => a.name), ...appData.creditCards.map(c => c.name)];
         const currentAmt = isNew ? 0 : getExpenseAmount(item, ui.monthKey);
+        const prog = isNew ? null : getEmiProgress(item, ui.monthKey);
+        const curX = prog ? prog.num : (item.emiCurrent || '');
+        const curY = item.emiTotal || '';
         showModal(isNew ? 'Add Expense Master' : 'Edit Expense Master', `
           <input id="m_name" placeholder="Expense Name" value="${item.name}" class="${inputCls}" />
           <select id="m_type" class="${inputCls}">
@@ -919,19 +951,47 @@
             ${sources.map(s => `<option value="${s}" ${item.source === s ? 'selected' : ''}>${s}</option>`).join('')}
           </select>
           <div>
-            <label class="text-xs text-[var(--muted)]">${formatMonthLabel(ui.monthKey)} Amount (₹)</label>
+            <label class="text-xs text-[var(--muted)]">${formatMonthLabel(ui.monthKey)} Budgeted Amount (₹)</label>
             <input id="m_amt" type="number" value="${currentAmt}" class="${inputCls} tabular-nums mt-1" />
+          </div>
+          <div class="p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-2">
+            <p class="text-xs font-medium">EMI Tenure (optional: x-th payment of y months)</p>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-xs text-[var(--muted)]">Current # (x)</label>
+                <input id="m_emiX" type="number" min="1" placeholder="e.g. 5" value="${curX}" class="${inputCls} tabular-nums mt-1" />
+              </div>
+              <div>
+                <label class="text-xs text-[var(--muted)]">Total Months (y)</label>
+                <input id="m_emiY" type="number" min="1" placeholder="e.g. 6" value="${curY}" class="${inputCls} tabular-nums mt-1" />
+              </div>
+            </div>
+            <div>
+              <label class="text-xs text-[var(--muted)]">Or End Month (optional)</label>
+              <input id="m_endMonth" type="month" value="${item.endMonth || ''}" class="${inputCls} mt-1" />
+            </div>
           </div>
         `, () => {
           const name = document.getElementById('m_name').value.trim() || 'Untitled Expense';
           const type = document.getElementById('m_type').value;
           const source = document.getElementById('m_source').value;
           const amt = Math.max(0, Number(document.getElementById('m_amt').value) || 0);
+          const emiX = Number(document.getElementById('m_emiX').value) || 0;
+          const emiY = Number(document.getElementById('m_emiY').value) || 0;
+          const endMonth = document.getElementById('m_endMonth').value || '';
           const cc = appData.creditCards.find(c => c.name === source);
           if (isNew) {
-            appData.expenses.push({ id: 'exp_' + Date.now(), name, type, source, ccId: cc ? cc.id : '', defaultAmount: amt, amounts: { [ui.monthKey]: amt }, status: { [ui.monthKey]: 'proposed' } });
+            appData.expenses.push({
+              id: 'exp_' + Date.now(), name, type, source, ccId: cc ? cc.id : '',
+              defaultAmount: amt, endMonth,
+              emiCurrent: emiX, emiTotal: emiY, emiAnchorMonth: (emiX && emiY) ? ui.monthKey : '',
+              amounts: { [ui.monthKey]: amt }, status: { [ui.monthKey]: 'proposed' }
+            });
           } else {
             item.name = name; item.type = type; item.source = source; item.ccId = cc ? cc.id : '';
+            item.endMonth = endMonth;
+            item.emiCurrent = emiX; item.emiTotal = emiY;
+            item.emiAnchorMonth = (emiX && emiY) ? ui.monthKey : '';
             if (!item.amounts) item.amounts = {};
             item.amounts[ui.monthKey] = amt;
           }
