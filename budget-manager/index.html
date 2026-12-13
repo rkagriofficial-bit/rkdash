@@ -268,13 +268,26 @@
         const res = await fetch(url, { redirect: 'follow' });
         const json = await res.json();
         if (json.ok && json.data) {
-          if ((json.data.expenses || []).length > 0 || (json.data.incomes || []).length > 0) {
-            appData = json.data;
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
-            setSyncBadge('Synced');
-          } else {
-            // Sheet is empty on first run: initialize it with the 31 migrated items
+          const d = json.data;
+          let needsBackfill = false;
+
+          if ((d.incomes || []).length > 0) appData.incomes = d.incomes;
+          else needsBackfill = true;
+
+          if ((d.savingsAccounts || []).length > 0) appData.savingsAccounts = d.savingsAccounts;
+          else needsBackfill = true;
+
+          if ((d.creditCards || []).length > 0) appData.creditCards = d.creditCards;
+          else needsBackfill = true;
+
+          if ((d.expenses || []).length > 0) appData.expenses = d.expenses;
+          else needsBackfill = true;
+
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+          if (needsBackfill) {
             await pushToGSheet(url);
+          } else {
+            setSyncBadge('Synced');
           }
           render();
         } else {
