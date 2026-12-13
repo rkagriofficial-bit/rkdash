@@ -98,6 +98,13 @@
         <button id="modalClose" class="text-xs text-[var(--muted)] px-2 py-1 rounded hover:bg-[var(--secondary)]">Close</button>
       </div>
       <div id="modalBody" class="space-y-2.5"></div>
+      <div id="deleteConfirmBar" class="hidden p-2.5 rounded-xl bg-[var(--error)]/10 border border-[var(--error)]/30 space-y-2">
+        <p class="text-xs font-medium text-[var(--error)]">Are you sure you want to delete this entry?</p>
+        <div class="flex gap-2">
+          <button id="confirmDeleteYes" class="flex-1 py-1.5 rounded-lg bg-[var(--error)] text-white text-xs font-semibold">Yes, Delete</button>
+          <button id="confirmDeleteNo" class="flex-1 py-1.5 rounded-lg bg-[var(--secondary)] text-xs font-medium">Cancel</button>
+        </div>
+      </div>
       <div class="flex gap-2 pt-1">
         <button id="modalDelete" class="hidden px-3 py-2 rounded-xl bg-[var(--error)]/15 text-[var(--error)] text-xs font-semibold">Delete</button>
         <button id="modalSave" class="flex-1 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold">Save</button>
@@ -172,8 +179,8 @@
     };
 
     const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const byName = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
 
-    // --- Date & Month Helpers ---
     function getMonthKey(date) {
       return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
     }
@@ -213,7 +220,6 @@
       return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     }
 
-    // 3rd working day (Mon-Fri)
     function getThirdWorkingDay(year, monthIndex) {
       let count = 0;
       for (let d = 1; d <= 10; d++) {
@@ -234,13 +240,15 @@
       return { daysUntilSalary: diffDays, nextSalaryLabel: salDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) };
     }
 
-    // --- App State ---
     const ui = {
       activeTab: 'home',
       masterSubTab: 'expenses',
       monthKey: getMonthKey(new Date()),
+      expenseView: 'savings',
       expenseFilterType: 'All',
       expenseFilterStatus: 'All',
+      expenseSearch: '',
+      masterSearch: '',
       hideZeroExpenses: false,
       syncStatus: 'Local Mode'
     };
@@ -328,7 +336,6 @@
 
     const fmt = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
 
-    // --- Expense Rules: EMI Start/Tenure, Frequency, Deferrability ---
     function getEmiProgress(e, mKey) {
       if (e.type !== 'EMI' || !e.emiTotal || !e.startMonth) return null;
       const [y, m] = mKey.split('-').map(Number);
@@ -342,18 +349,15 @@
 
     function getExpenseAmount(e, mKey) {
       if (e.amounts && e.amounts[mKey] !== undefined) return Number(e.amounts[mKey]) || 0;
-      const prog = getEmiProgress(e, mKey);
-      if (prog && !prog.active) return 0;
+      if (e.type === 'EMI') {
+        const prog = getEmiProgress(e, mKey);
+        if (prog && !prog.active) return 0;
+        if (e.startMonth && mKey < e.startMonth) return 0;
+      }
       if (e.endMonth && mKey > e.endMonth) return 0;
-      if (e.startMonth && mKey < e.startMonth) return 0;
       const freq = e.frequency || 'monthly';
-      if (freq === 'one-time') {
-        return e.dueMonth === mKey ? (Number(e.defaultAmount) || 0) : 0;
-      }
-      if (freq === 'annual') {
-        const mm = mKey.split('-')[1];
-        return e.dueMonth === mm ? (Number(e.defaultAmount) || 0) : 0;
-      }
+      if (freq === 'one-time') return e.dueMonth === mKey ? (Number(e.defaultAmount) || 0) : 0;
+      if (freq === 'annual') return e.dueMonth === mKey.split('-')[1] ? (Number(e.defaultAmount) || 0) : 0;
       return Number(e.defaultAmount) || 0;
     }
 
@@ -366,9 +370,6 @@
     function getExpenseStatus(e, mKey) {
       return (e.status && e.status[mKey]) ? e.status[mKey] : 'proposed';
     }
-
-    // Defer rules: EMIs and Monthly Subscriptions CANNOT be deferred.
-    // Annual Subscriptions, Bills, Taxes, Insurance, and Other (e.g. Gifts) CAN be deferred.
     function canDeferExpense(e) {
       if (e.ccId) return false;
       if (e.type === 'EMI') return false;
@@ -376,7 +377,6 @@
       return true;
     }
 
-    // --- Credit Card Billing Cycle & Part Payment Helpers ---
     function getCCBillingInfo(cc, mKey) {
       const [y, m] = mKey.split('-').map(Number);
       const spansPrevMonth = cc.dueDay < cc.billDay;
@@ -397,39 +397,47 @@
       };
     }
 
-    // CC Bill ALWAYS includes EMIs posted to that card.
-    // Before bill is entered (dueAmount === 0), attached EMIs serve as the expected baseline.
     function getCCSummary(cc, mKey) {
       const info = getCCBillingInfo(cc, mKey);
       const bill = getCCMonthlyBill(cc, mKey);
-      const attachedEmis = appData.expenses.filter(e => e.ccId === cc.id && getExpenseAmount(e, info.cycleMonthKey) > 0);
+      const attachedEmis = appData.expenses
+        .filter(e => e.ccId === cc.id && getExpenseAmount(e, info.cycleMonthKey) > 0)
+        .sort(byName);
       const attachedSum = attachedEmis.reduce((s, e) => s + getExpenseAmount(e, info.cycleMonthKey), 0);
-      const totalDue = bill.dueAmount > 0 ? bill.dueAmount : attachedSum;
+      const hasExplicitBill = cc.monthlyBills && cc.monthlyBills[mKey] !== undefined;
+      const totalDue = hasExplicitBill ? bill.dueAmount : attachedSum;
       const paidAmount = bill.paidAmount;
       const pendingAmount = Math.max(0, totalDue - paidAmount);
-      const isFullyPaid = totalDue > 0 && pendingAmount === 0;
-      const hasNoDue = totalDue === 0;
-      return { info, bill, attachedEmis, attachedSum, totalDue, paidAmount, pendingAmount, isFullyPaid, hasNoDue };
+      return {
+        info, bill, attachedEmis, attachedSum, totalDue, paidAmount, pendingAmount,
+        isFullyPaid: totalDue > 0 && pendingAmount === 0,
+        hasNoDue: totalDue === 0
+      };
     }
 
     function computeMetrics() {
       const m = ui.monthKey;
       const totalIncome = appData.incomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
-      const totalSavings = appData.savingsAccounts.reduce((s, a) => s + (Number(a.balance) || 0), 0);
 
-      // Savings-Account committed expenses (fixed from budgeted/expected, excluding postponed)
+      const byAccount = {};
+      [...appData.savingsAccounts].sort(byName).forEach(a => { byAccount[a.name] = { total: 0, paid: 0, pending: 0 }; });
+
       let committedSavingsExp = 0;
       appData.expenses.forEach(e => {
         if (e.ccId) return;
         const amt = getExpenseAmount(e, m);
-        if (amt <= 0) return;
-        if (getExpenseStatus(e, m) !== 'postponed') committedSavingsExp += amt;
+        const st = getExpenseStatus(e, m);
+        if (amt > 0 && st !== 'postponed') {
+          committedSavingsExp += amt;
+          const src = e.source || 'Unassigned';
+          if (!byAccount[src]) byAccount[src] = { total: 0, paid: 0, pending: 0 };
+          byAccount[src].total += amt;
+          if (st === 'paid') byAccount[src].paid += amt;
+          else byAccount[src].pending += amt;
+        }
       });
 
-      // Credit Card bills (EMI-inclusive)
-      let totalCCBills = 0;
-      let totalCCPaid = 0;
-      let totalCCPending = 0;
+      let totalCCBills = 0, totalCCPaid = 0, totalCCPending = 0;
       appData.creditCards.forEach(cc => {
         const s = getCCSummary(cc, m);
         totalCCBills += s.totalDue;
@@ -444,67 +452,67 @@
       const dailyPerDay = availableDaily / Math.max(1, daysUntilSalary);
 
       return {
-        totalIncome, committedSavingsExp, totalCCBills, totalCCPaid, totalCCPending,
-        totalRequired, availableDaily, additionalRequired, dailyPerDay,
-        daysUntilSalary, nextSalaryLabel, totalSavings
+        totalIncome, committedSavingsExp, byAccount, totalCCBills, totalCCPaid, totalCCPending,
+        totalRequired, availableDaily, additionalRequired, dailyPerDay, daysUntilSalary, nextSalaryLabel
       };
     }
 
     function renderHome() {
       const kpi = computeMetrics();
+      const sortedCards = [...appData.creditCards].sort(byName);
       const pendingBankItems = appData.expenses
         .filter(e => !e.ccId && getExpenseAmount(e, ui.monthKey) > 0 && getExpenseStatus(e, ui.monthKey) === 'proposed')
+        .sort(byName)
         .slice(0, 6);
 
       return `
-        <!-- Salary & Monthly Outlay -->
         <section class="rounded-2xl p-4 bg-[var(--card)] border border-[var(--border)] space-y-3">
           <div class="space-y-1.5 text-xs">
-            <div class="flex items-center justify-between">
-              <span class="text-[var(--muted)]">Salary & Allowances</span>
-              <span class="font-semibold tabular-nums text-[var(--success)]">+${fmt(kpi.totalIncome)}</span>
-            </div>
-            <div class="flex items-center justify-between">
-              <span class="text-[var(--muted)]">Savings-Account Commitments</span>
-              <span class="font-semibold tabular-nums">-${fmt(kpi.committedSavingsExp)}</span>
-            </div>
-            <div class="flex items-center justify-between">
-              <span class="text-[var(--muted)]">Credit Card Bills (EMI-inclusive)</span>
-              <span class="font-semibold tabular-nums">-${fmt(kpi.totalCCBills)}</span>
-            </div>
-            <div class="flex items-center justify-between pt-1.5 border-t border-[var(--border)] font-semibold">
-              <span>Total Required This Month</span>
-              <span class="tabular-nums">${fmt(kpi.totalRequired)}</span>
-            </div>
+            <div class="flex justify-between"><span class="text-[var(--muted)]">Salary & Allowances</span><span class="font-semibold tabular-nums text-[var(--success)]">+${fmt(kpi.totalIncome)}</span></div>
+            <div class="flex justify-between"><span class="text-[var(--muted)]">Savings-Account Commitments</span><span class="font-semibold tabular-nums">-${fmt(kpi.committedSavingsExp)}</span></div>
+            <div class="flex justify-between"><span class="text-[var(--muted)]">Credit Card Bills (EMI-inclusive)</span><span class="font-semibold tabular-nums">-${fmt(kpi.totalCCBills)}</span></div>
+            <div class="flex justify-between pt-1.5 border-t border-[var(--border)] font-semibold"><span>Total Required This Month</span><span class="tabular-nums">${fmt(kpi.totalRequired)}</span></div>
           </div>
 
-          <!-- Two Columns: Available for Daily Expenses vs Additional Amount Required -->
           <div class="grid grid-cols-2 gap-2.5 pt-1">
             <div class="p-3 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
               <p class="text-xs text-[var(--muted)]">Available for Daily</p>
               <p class="text-xl font-bold tabular-nums mt-0.5 ${kpi.availableDaily > 0 ? 'text-[var(--success)]' : ''}">${fmt(kpi.availableDaily)}</p>
-              <p class="text-xs text-[var(--muted)] mt-0.5">
-                ${kpi.availableDaily > 0 ? `${fmt(kpi.dailyPerDay)}/day · ${kpi.daysUntilSalary}d` : 'Zero daily buffer'}
-              </p>
+              <p class="text-xs text-[var(--muted)] mt-0.5">${kpi.availableDaily > 0 ? `${fmt(kpi.dailyPerDay)}/day · ${kpi.daysUntilSalary}d` : 'Zero daily buffer'}</p>
             </div>
             <div class="p-3 rounded-xl border ${kpi.additionalRequired > 0 ? 'bg-[var(--error)]/10 border-[var(--error)]/40' : 'bg-[var(--bg)] border-[var(--border)]'}">
               <p class="text-xs ${kpi.additionalRequired > 0 ? 'text-[var(--error)] font-medium' : 'text-[var(--muted)]'}">Additional Required</p>
               <p class="text-xl font-bold tabular-nums mt-0.5 ${kpi.additionalRequired > 0 ? 'text-[var(--error)]' : ''}">${fmt(kpi.additionalRequired)}</p>
-              <p class="text-xs text-[var(--muted)] mt-0.5">
-                ${kpi.additionalRequired > 0 ? 'Shortfall this month' : 'Covered by salary'}
-              </p>
+              <p class="text-xs text-[var(--muted)] mt-0.5">${kpi.additionalRequired > 0 ? 'Shortfall this month' : 'Covered by salary'}</p>
             </div>
           </div>
         </section>
 
-        <!-- Credit Card Bills Pending (with Part Payment) -->
         <section class="space-y-2">
           <div class="flex items-center justify-between">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">CC Bills Pending (${fmt(kpi.totalCCPending)})</h2>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Savings Commitments (${fmt(kpi.committedSavingsExp)})</h2>
+            <button onclick="ui.expenseView='savings'; switchTab('expenses')" class="text-xs text-[var(--primary)] font-medium">View list →</button>
+          </div>
+          <div class="space-y-1.5">
+            ${Object.entries(kpi.byAccount).filter(([,v]) => v.total > 0).sort((a, b) => a[0].localeCompare(b[0])).map(([name, v]) => `
+              <div class="p-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between text-xs">
+                <div>
+                  <p class="font-semibold">${name}</p>
+                  <p class="text-[var(--muted)]">Paid ${fmt(v.paid)} · Pending ${fmt(v.pending)}</p>
+                </div>
+                <span class="font-bold tabular-nums">${fmt(v.total)}</span>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+
+        <section class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">CC Bills Pending (${fmt(kpi.totalCCPending)} of ${fmt(kpi.totalCCBills)})</h2>
             <button onclick="switchTab('cards')" class="text-xs text-[var(--primary)] font-medium">Details →</button>
           </div>
           <div class="space-y-2">
-            ${appData.creditCards.map(cc => {
+            ${sortedCards.map(cc => {
               const s = getCCSummary(cc, ui.monthKey);
               return `
               <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-2">
@@ -514,33 +522,27 @@
                       <span class="text-xs font-semibold truncate">${cc.name}</span>
                       <span class="text-xs px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted)]">${s.info.cycleLabel}</span>
                     </div>
-                    <p class="text-xs text-[var(--muted)] mt-0.5">
-                      Due ${s.info.dueLabel} · Bill ${fmt(s.totalDue)} · Paid <span class="text-[var(--success)] font-medium tabular-nums">${fmt(s.paidAmount)}</span>
-                    </p>
+                    <p class="text-xs text-[var(--muted)] mt-0.5">Due ${s.info.dueLabel} · Bill ${fmt(s.totalDue)} · Paid <span class="text-[var(--success)] font-medium tabular-nums">${fmt(s.paidAmount)}</span></p>
                   </div>
-                  <div class="text-right shrink-0">
-                    <p class="text-xs font-bold tabular-nums ${s.hasNoDue ? 'text-[var(--muted)]' : (s.isFullyPaid ? 'text-[var(--success)]' : 'text-[var(--error)]')}">
-                      ${s.hasNoDue ? 'No Due' : (s.isFullyPaid ? '✓ Paid' : `Pending ${fmt(s.pendingAmount)}`)}
-                    </p>
-                  </div>
+                  <p class="text-xs font-bold tabular-nums shrink-0 ${s.hasNoDue ? 'text-[var(--muted)]' : (s.isFullyPaid ? 'text-[var(--success)]' : 'text-[var(--error)]')}">
+                    ${s.hasNoDue ? 'No Due' : (s.isFullyPaid ? '✓ Paid' : `Pending ${fmt(s.pendingAmount)}`)}
+                  </p>
                 </div>
                 <div class="flex gap-1.5">
                   ${s.pendingAmount > 0 ? `<button onclick="openCCPartPayModal('${cc.id}')" class="flex-1 py-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)] text-xs font-semibold">+ Part Pay</button>` : ''}
                   <button onclick="openQuickEdit('cc', '${cc.id}')" class="${s.pendingAmount > 0 ? 'px-3' : 'flex-1'} py-1.5 rounded-lg bg-[var(--secondary)] text-xs font-medium">${s.hasNoDue ? 'Enter Bill' : 'Edit Bill'}</button>
                 </div>
-              </div>
-            `;
+              </div>`;
             }).join('')}
           </div>
         </section>
 
-        <!-- Savings-Account Payments Needed -->
         <section class="space-y-2">
           <div class="flex items-center justify-between">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Savings-Account Payments</h2>
-            <button onclick="switchTab('expenses')" class="text-xs text-[var(--primary)] font-medium">All expenses →</button>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Pending Savings Payments</h2>
+            <button onclick="ui.expenseView='savings'; switchTab('expenses')" class="text-xs text-[var(--primary)] font-medium">All →</button>
           </div>
-          ${pendingBankItems.length === 0 ? `<div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] text-center text-xs text-[var(--muted)]">All savings-account payments for ${formatMonthLabel(ui.monthKey)} are settled!</div>` : `<div class="space-y-2">${pendingBankItems.map(e => renderExpenseRow(e)).join('')}</div>`}
+          ${pendingBankItems.length === 0 ? `<div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] text-center text-xs text-[var(--muted)]">All savings-account payments settled!</div>` : `<div class="space-y-2">${pendingBankItems.map(e => renderExpenseRow(e)).join('')}</div>`}
         </section>
       `;
     }
@@ -573,9 +575,7 @@
             </p>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            ${isCC ? `
-              <span class="text-xs px-2 py-1 rounded-lg bg-[var(--secondary)] text-[var(--muted)]">In CC Bill</span>
-            ` : `
+            ${isCC ? `<span class="text-xs px-2 py-1 rounded-lg bg-[var(--secondary)] text-[var(--muted)]">In CC Bill</span>` : `
               <button onclick="${st === 'paid' ? `setExpenseStatus('${e.id}', 'proposed')` : `openPayModal('${e.id}')`}" class="text-xs px-2.5 py-1.5 rounded-lg font-medium border ${st === 'paid' ? 'bg-[var(--success)]/15 border-[var(--success)] text-[var(--success)]' : 'bg-[var(--secondary)] border-transparent'}">${st === 'paid' ? '✓ Paid' : 'Pay'}</button>
               ${deferAllowed ? `<button onclick="setExpenseStatus('${e.id}', '${st === 'postponed' ? 'proposed' : 'postponed'}')" class="text-xs px-2 py-1.5 rounded-lg font-medium border ${st === 'postponed' ? 'bg-[var(--warning)]/15 border-[var(--warning)] text-[var(--warning)]' : 'bg-[var(--secondary)] border-transparent text-[var(--muted)]'}">${st === 'postponed' ? 'Moved' : 'Defer'}</button>` : ''}
             `}
@@ -586,13 +586,18 @@
 
     function renderExpenses() {
       const m = ui.monthKey;
-      const types = ['All', 'EMI', 'Bill', 'Tax', 'Insurance', 'Subscription', 'Other'];
+      const q = ui.expenseSearch.trim().toLowerCase();
+      const isCCView = ui.expenseView === 'cc_emis';
+      const types = isCCView ? ['All', 'EMI', 'Subscription'] : ['All', 'EMI', 'Bill', 'Tax', 'Insurance', 'Subscription', 'Other'];
+
       const filtered = appData.expenses.filter(e => {
+        if (isCCView ? !e.ccId : !!e.ccId) return false;
         if (ui.hideZeroExpenses && getExpenseAmount(e, m) <= 0) return false;
         if (ui.expenseFilterType !== 'All' && e.type !== ui.expenseFilterType) return false;
-        if (ui.expenseFilterStatus !== 'All' && getExpenseStatus(e, m) !== ui.expenseFilterStatus) return false;
+        if (!isCCView && ui.expenseFilterStatus !== 'All' && getExpenseStatus(e, m) !== ui.expenseFilterStatus) return false;
+        if (q && !`${e.name} ${e.type} ${e.source}`.toLowerCase().includes(q)) return false;
         return true;
-      });
+      }).sort(byName);
       const subTotal = filtered.reduce((s, e) => s + getExpenseAmount(e, m), 0);
 
       return `
@@ -604,16 +609,26 @@
               <button onclick="toggleHideZero()" class="text-xs px-2 py-1 rounded-lg border ${ui.hideZeroExpenses ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-transparent' : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted)]'}">Hide ₹0</button>
             </div>
           </div>
+
+          <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs">
+            <button onclick="setExpenseView('savings')" class="py-1.5 rounded-lg font-semibold ${!isCCView ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'text-[var(--muted)]'}">Savings Commitments</button>
+            <button onclick="setExpenseView('cc_emis')" class="py-1.5 rounded-lg font-semibold ${isCCView ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'text-[var(--muted)]'}">CC EMIs</button>
+          </div>
+
+          <input id="expSearchInput" oninput="setExpenseSearch(this.value)" value="${ui.expenseSearch}" placeholder="Search expenses, source..." class="w-full px-3 py-2 text-xs rounded-xl bg-[var(--card)] border border-[var(--border)] outline-none" />
+
           <div class="flex items-center justify-between text-xs text-[var(--muted)]">
-            <span>Showing ${filtered.length} items</span>
+            <span>${filtered.length} items</span>
             <span class="font-bold text-[var(--fg)] tabular-nums">Total: ${fmt(subTotal)}</span>
           </div>
           <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
             ${types.map(t => `<button onclick="setTypeFilter('${t}')" class="text-xs px-3 py-1.5 rounded-full whitespace-nowrap font-medium ${ui.expenseFilterType === t ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]'}">${t}</button>`).join('')}
           </div>
-          <div class="grid grid-cols-4 gap-1.5 text-xs">
-            ${['All', 'proposed', 'paid', 'postponed'].map(st => `<button onclick="setStatusFilter('${st}')" class="py-1.5 rounded-lg capitalize font-medium ${ui.expenseFilterStatus === st ? 'bg-[var(--secondary)] border border-[var(--primary)]' : 'bg-[var(--card)] text-[var(--muted)] border border-[var(--border)]'}">${st}</button>`).join('')}
-          </div>
+          ${!isCCView ? `
+            <div class="grid grid-cols-4 gap-1.5 text-xs">
+              ${['All', 'proposed', 'paid', 'postponed'].map(st => `<button onclick="setStatusFilter('${st}')" class="py-1.5 rounded-lg capitalize font-medium ${ui.expenseFilterStatus === st ? 'bg-[var(--secondary)] border border-[var(--primary)]' : 'bg-[var(--card)] text-[var(--muted)] border border-[var(--border)]'}">${st}</button>`).join('')}
+            </div>
+          ` : ''}
           <div class="space-y-2">
             ${filtered.length === 0 ? `<div class="p-6 rounded-xl bg-[var(--card)] border border-[var(--border)] text-center text-xs text-[var(--muted)]">No expenses match this filter.</div>` : filtered.map(e => renderExpenseRow(e)).join('')}
           </div>
@@ -623,13 +638,14 @@
 
     function renderCards() {
       const m = ui.monthKey;
+      const sortedCards = [...appData.creditCards].sort(byName);
       return `
         <section class="space-y-3">
           <div>
             <h2 class="text-sm font-semibold">Credit Cards & Part Payments</h2>
             <p class="text-xs text-[var(--muted)]">Bills always include posted EMIs + other card spends</p>
           </div>
-          ${appData.creditCards.map(cc => {
+          ${sortedCards.map(cc => {
             const s = getCCSummary(cc, m);
             return `
               <div class="rounded-2xl p-3.5 bg-[var(--card)] border border-[var(--border)] space-y-3">
@@ -645,43 +661,27 @@
                     </p>
                   </div>
                 </div>
-
                 <div class="grid grid-cols-2 gap-2 text-xs p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
-                  <div>
-                    <span class="text-[var(--muted)]">Paid So Far</span>
-                    <p class="font-bold tabular-nums text-[var(--success)]">${fmt(s.paidAmount)}</p>
-                  </div>
-                  <div>
-                    <span class="text-[var(--muted)]">Pending to Pay</span>
-                    <p class="font-bold tabular-nums">${fmt(s.pendingAmount)}</p>
-                  </div>
+                  <div><span class="text-[var(--muted)]">Paid So Far</span><p class="font-bold tabular-nums text-[var(--success)]">${fmt(s.paidAmount)}</p></div>
+                  <div><span class="text-[var(--muted)]">Pending to Pay</span><p class="font-bold tabular-nums">${fmt(s.pendingAmount)}</p></div>
                 </div>
-
                 ${s.attachedEmis.length > 0 ? `
                   <div class="pt-2 border-t border-[var(--border)] space-y-1">
-                    <p class="text-xs text-[var(--muted)]">Posted EMIs (${formatMonthLabel(s.info.cycleMonthKey)}: ${fmt(s.attachedSum)} — included in bill)</p>
+                    <p class="text-xs text-[var(--muted)]">Posted EMIs (${formatMonthLabel(s.info.cycleMonthKey)}: ${fmt(s.attachedSum)} — included)</p>
                     ${s.attachedEmis.map(e => `<div class="flex justify-between text-xs"><span>${e.name}</span><span class="tabular-nums font-medium">${fmt(getExpenseAmount(e, s.info.cycleMonthKey))}</span></div>`).join('')}
                   </div>
                 ` : ''}
-
                 ${s.bill.payments.length > 0 ? `
                   <div class="pt-2 border-t border-[var(--border)] space-y-1">
                     <p class="text-xs text-[var(--muted)]">Part Payments</p>
-                    ${s.bill.payments.map((p, idx) => `
-                      <div class="flex justify-between text-xs">
-                        <span>${formatShortDate(p.date)}</span>
-                        <span class="tabular-nums font-medium text-[var(--success)]">+${fmt(p.amount)}</span>
-                      </div>
-                    `).join('')}
+                    ${s.bill.payments.map(p => `<div class="flex justify-between text-xs"><span>${formatShortDate(p.date)}</span><span class="tabular-nums font-medium text-[var(--success)]">+${fmt(p.amount)}</span></div>`).join('')}
                   </div>
                 ` : ''}
-
                 <div class="grid ${s.pendingAmount > 0 ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
                   ${s.pendingAmount > 0 ? `<button onclick="openCCPartPayModal('${cc.id}')" class="py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold">+ Add Part Pay</button>` : ''}
-                  <button onclick="openQuickEdit('cc', '${cc.id}')" class="py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Enter / Edit Bill</button>
+                  <button onclick="openQuickEdit('cc', '${cc.id}')" class="py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">${s.hasNoDue ? 'Enter Bill' : 'Enter / Edit Bill'}</button>
                 </div>
-              </div>
-            `;
+              </div>`;
           }).join('')}
         </section>
       `;
@@ -689,35 +689,28 @@
 
     function renderAccounts() {
       const totalInc = appData.incomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+      const sortedIncomes = [...appData.incomes].sort(byName);
+      const sortedAccounts = [...appData.savingsAccounts].sort(byName);
       return `
         <section class="space-y-3.5">
           <div class="rounded-2xl p-3.5 bg-[var(--card)] border border-[var(--border)] space-y-2.5">
-            <div class="flex items-center justify-between">
-              <h2 class="text-sm font-semibold">Salary & Allowances</h2>
-              <span class="text-xs font-bold tabular-nums text-[var(--success)]">${fmt(totalInc)}</span>
-            </div>
+            <div class="flex items-center justify-between"><h2 class="text-sm font-semibold">Salary & Allowances</h2><span class="text-xs font-bold tabular-nums text-[var(--success)]">${fmt(totalInc)}</span></div>
             <div class="space-y-2">
-              ${appData.incomes.map(inc => `
+              ${sortedIncomes.map(inc => `
                 <div class="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
                   <span class="text-xs font-medium">${inc.name}</span>
-                  <div class="flex items-center gap-2">
-                    <span class="text-xs font-bold tabular-nums">${fmt(inc.amount)}</span>
-                    <button onclick="openQuickEdit('income', '${inc.id}')" class="text-xs px-2 py-1 rounded bg-[var(--secondary)]">Edit</button>
-                  </div>
+                  <div class="flex items-center gap-2"><span class="text-xs font-bold tabular-nums">${fmt(inc.amount)}</span><button onclick="openQuickEdit('income', '${inc.id}')" class="text-xs px-2 py-1 rounded bg-[var(--secondary)]">Edit</button></div>
                 </div>
               `).join('')}
             </div>
           </div>
           <div class="rounded-2xl p-3.5 bg-[var(--card)] border border-[var(--border)] space-y-2.5">
-            <h2 class="text-sm font-semibold">Savings Accounts (3)</h2>
+            <h2 class="text-sm font-semibold">Savings Accounts (${sortedAccounts.length})</h2>
             <div class="space-y-2">
-              ${appData.savingsAccounts.map(acc => `
+              ${sortedAccounts.map(acc => `
                 <div class="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg)] border ${acc.isPrimary ? 'border-[var(--primary)]' : 'border-[var(--border)]'}">
                   <div><span class="text-xs font-medium">${acc.name}</span>${acc.isPrimary ? '<span class="ml-1.5 text-xs px-1.5 py-0.5 rounded bg-[var(--primary)]/15 text-[var(--primary)]">Primary</span>' : ''}</div>
-                  <div class="flex items-center gap-2">
-                    <span class="text-xs font-bold tabular-nums">${fmt(acc.balance)}</span>
-                    <button onclick="openQuickEdit('account', '${acc.id}')" class="text-xs px-2 py-1 rounded bg-[var(--secondary)]">Edit</button>
-                  </div>
+                  <div class="flex items-center gap-2"><span class="text-xs font-bold tabular-nums">${fmt(acc.balance)}</span><button onclick="openQuickEdit('account', '${acc.id}')" class="text-xs px-2 py-1 rounded bg-[var(--secondary)]">Edit</button></div>
                 </div>
               `).join('')}
             </div>
@@ -729,6 +722,7 @@
 
     function renderMaster() {
       const sub = ui.masterSubTab;
+      const q = ui.masterSearch.trim().toLowerCase();
       const tabs = [
         { id: 'expenses', label: `Expenses (${appData.expenses.length})` },
         { id: 'cards', label: `Cards (${appData.creditCards.length})` },
@@ -738,62 +732,47 @@
 
       let listHtml = '';
       if (sub === 'expenses') {
-        listHtml = appData.expenses.map(e => {
+        const items = appData.expenses.filter(e => !q || `${e.name} ${e.type} ${e.source}`.toLowerCase().includes(q)).sort(byName);
+        listHtml = items.map(e => {
           const prog = getEmiProgress(e, ui.monthKey);
+          const freqInfo = e.frequency === 'annual' ? `Annual · ${MONTH_NAMES[Number(e.dueMonth || 1) - 1] || ''}` : (e.frequency === 'one-time' ? `One-Time · ${formatMonthLabel(e.dueMonth)}` : 'Monthly');
           return `
           <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
             <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
-                <p class="text-xs font-semibold truncate">${e.name}</p>
-                ${prog ? `<span class="text-xs px-1.5 py-0.5 rounded bg-[var(--primary)]/15 text-[var(--primary)] shrink-0">${prog.label}</span>` : ''}
-              </div>
-              <p class="text-xs text-[var(--muted)] truncate">${e.type} (${e.frequency || 'monthly'}) · ${e.source} · ${fmt(getExpenseAmount(e, ui.monthKey))}</p>
+              <div class="flex items-center gap-1.5"><p class="text-xs font-semibold truncate">${e.name}</p>${prog ? `<span class="text-xs px-1.5 py-0.5 rounded bg-[var(--primary)]/15 text-[var(--primary)] shrink-0">${prog.label}</span>` : ''}</div>
+              <p class="text-xs text-[var(--muted)] truncate">${e.type} (${freqInfo}) · ${e.source} · ${fmt(getExpenseAmount(e, ui.monthKey))}</p>
             </div>
             <button onclick="openMasterForm('expense', '${e.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
           </div>`;
         }).join('');
       } else if (sub === 'cards') {
-        listHtml = appData.creditCards.map(cc => `
+        listHtml = appData.creditCards.filter(c => !q || c.name.toLowerCase().includes(q)).sort(byName).map(cc => `
           <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <p class="text-xs font-semibold truncate">${cc.name}</p>
-              <p class="text-xs text-[var(--muted)]">Bill Day: ${cc.billDay}th · Due Day: ${cc.dueDay}th</p>
-            </div>
+            <div class="min-w-0"><p class="text-xs font-semibold truncate">${cc.name}</p><p class="text-xs text-[var(--muted)]">Bill Day: ${cc.billDay}th · Due Day: ${cc.dueDay}th</p></div>
             <button onclick="openMasterForm('card', '${cc.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
-          </div>
-        `).join('');
+          </div>`).join('');
       } else if (sub === 'accounts') {
-        listHtml = appData.savingsAccounts.map(acc => `
+        listHtml = appData.savingsAccounts.filter(a => !q || a.name.toLowerCase().includes(q)).sort(byName).map(acc => `
           <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <p class="text-xs font-semibold truncate">${acc.name} ${acc.isPrimary ? '★' : ''}</p>
-              <p class="text-xs text-[var(--muted)]">${acc.isPrimary ? 'Primary Account' : 'Secondary'} · ${fmt(acc.balance)}</p>
-            </div>
+            <div class="min-w-0"><p class="text-xs font-semibold truncate">${acc.name} ${acc.isPrimary ? '★' : ''}</p><p class="text-xs text-[var(--muted)]">${acc.isPrimary ? 'Primary Account' : 'Secondary'} · ${fmt(acc.balance)}</p></div>
             <button onclick="openMasterForm('account', '${acc.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
-          </div>
-        `).join('');
+          </div>`).join('');
       } else {
-        listHtml = appData.incomes.map(inc => `
+        listHtml = appData.incomes.filter(i => !q || i.name.toLowerCase().includes(q)).sort(byName).map(inc => `
           <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <p class="text-xs font-semibold truncate">${inc.name}</p>
-              <p class="text-xs text-[var(--muted)] tabular-nums">${fmt(inc.amount)} / month</p>
-            </div>
+            <div class="min-w-0"><p class="text-xs font-semibold truncate">${inc.name}</p><p class="text-xs text-[var(--muted)] tabular-nums">${fmt(inc.amount)} / month</p></div>
             <button onclick="openMasterForm('income', '${inc.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
-          </div>
-        `).join('');
+          </div>`).join('');
       }
 
       const addTypeMap = { expenses: 'expense', cards: 'card', accounts: 'account', income: 'income' };
       return `
         <section class="space-y-3">
           <div class="flex items-center justify-between gap-2">
-            <div>
-              <h2 class="text-sm font-semibold">Master Data Management</h2>
-              <p class="text-xs text-[var(--muted)]">Add, edit, or delete master records</p>
-            </div>
+            <div><h2 class="text-sm font-semibold">Master Data Management</h2><p class="text-xs text-[var(--muted)]">Sorted alphabetically · Search, add, edit, or delete</p></div>
             <button onclick="openMasterForm('${addTypeMap[sub]}', null)" class="text-xs px-3 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] font-semibold shrink-0">+ Add</button>
           </div>
+          <input id="masterSearchInput" oninput="setMasterSearch(this.value)" value="${ui.masterSearch}" placeholder="Search master records..." class="w-full px-3 py-2 text-xs rounded-xl bg-[var(--card)] border border-[var(--border)] outline-none" />
           <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
             ${tabs.map(t => `<button onclick="setMasterSubTab('${t.id}')" class="text-xs px-3 py-1.5 rounded-full whitespace-nowrap font-medium ${sub === t.id ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]'}">${t.label}</button>`).join('')}
           </div>
@@ -803,6 +782,9 @@
     }
 
     function render() {
+      const activeId = document.activeElement ? document.activeElement.id : null;
+      const selStart = document.activeElement && document.activeElement.selectionStart !== undefined ? document.activeElement.selectionStart : null;
+
       const kpi = getSalaryCountdown();
       document.getElementById('salaryInfoText').textContent = `Next Salary: ${kpi.nextSalaryLabel} (3rd working day)`;
 
@@ -813,6 +795,12 @@
       else if (ui.activeTab === 'accounts') container.innerHTML = renderAccounts();
       else if (ui.activeTab === 'master') container.innerHTML = renderMaster();
 
+      if (activeId && document.getElementById(activeId)) {
+        const el = document.getElementById(activeId);
+        el.focus();
+        if (selStart !== null && el.setSelectionRange) el.setSelectionRange(selStart, selStart);
+      }
+
       document.querySelectorAll('.nav-btn').forEach(btn => {
         const active = btn.dataset.tab === ui.activeTab;
         btn.classList.toggle('text-[var(--primary)]', active);
@@ -820,38 +808,35 @@
       });
     }
 
-    // --- Actions ---
     window.switchTab = (tab) => { ui.activeTab = tab; render(); };
     window.setMasterSubTab = (sub) => { ui.masterSubTab = sub; render(); };
+    window.setExpenseView = (v) => { ui.expenseView = v; ui.expenseFilterType = 'All'; render(); };
     window.setTypeFilter = (t) => { ui.expenseFilterType = t; render(); };
     window.setStatusFilter = (s) => { ui.expenseFilterStatus = s; render(); };
+    window.setExpenseSearch = (v) => { ui.expenseSearch = v; render(); };
+    window.setMasterSearch = (v) => { ui.masterSearch = v; render(); };
     window.toggleHideZero = () => { ui.hideZeroExpenses = !ui.hideZeroExpenses; render(); };
 
     window.setExpenseStatus = (id, status) => {
       const item = appData.expenses.find(e => e.id === id);
-      if (!item) return;
-      if (status === 'postponed' && !canDeferExpense(item)) return;
+      if (!item || (status === 'postponed' && !canDeferExpense(item))) return;
       if (!item.status) item.status = {};
       if (!item.amounts) item.amounts = {};
       item.status[ui.monthKey] = status;
-
       if (status === 'postponed') {
         const nextM = getNextMonthKey(ui.monthKey);
-        const currentAmt = getExpenseAmount(item, ui.monthKey);
-        const existingNext = getExpenseAmount(item, nextM);
-        item.amounts[nextM] = existingNext + currentAmt;
+        item.amounts[nextM] = getExpenseAmount(item, nextM) + getExpenseAmount(item, ui.monthKey);
         item.status[nextM] = 'proposed';
       }
       saveState();
       render();
     };
 
-    let activeModalSave = null;
-    let activeModalDelete = null;
-
+    let activeModalSave = null, activeModalDelete = null;
     function showModal(title, bodyHtml, onSave, onDelete = null) {
       document.getElementById('modalTitle').textContent = title;
       document.getElementById('modalBody').innerHTML = bodyHtml;
+      document.getElementById('deleteConfirmBar').classList.add('hidden');
       const delBtn = document.getElementById('modalDelete');
       if (onDelete) { delBtn.classList.remove('hidden'); activeModalDelete = onDelete; }
       else { delBtn.classList.add('hidden'); activeModalDelete = null; }
@@ -862,25 +847,14 @@
     window.openPayModal = (id) => {
       const e = appData.expenses.find(x => x.id === id);
       if (!e || e.ccId) return;
-      const m = ui.monthKey;
-      const budget = getExpenseAmount(e, m);
-      const currentActual = getExpenseActual(e, m);
-      const currentDate = getExpenseDate(e, m) || todayISO();
+      const m = ui.monthKey, budget = getExpenseAmount(e, m), currentActual = getExpenseActual(e, m), currentDate = getExpenseDate(e, m) || todayISO();
       const inputCls = 'w-full px-3 py-2 text-sm rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none tabular-nums';
       showModal(`Pay: ${e.name}`, `
         <p class="text-xs text-[var(--muted)]">Budgeted for ${formatMonthLabel(m)}: <strong>${fmt(budget)}</strong></p>
-        <div>
-          <label class="text-xs text-[var(--muted)]">Actual Paid Amount (₹)</label>
-          <input id="p_actual" type="number" value="${currentActual !== null ? currentActual : budget}" class="${inputCls} mt-1" />
-        </div>
-        <div>
-          <label class="text-xs text-[var(--muted)]">Deduction Date</label>
-          <input id="p_date" type="date" value="${currentDate}" class="${inputCls} mt-1" />
-        </div>
+        <div><label class="text-xs text-[var(--muted)]">Actual Paid Amount (₹)</label><input id="p_actual" type="number" value="${currentActual !== null ? currentActual : budget}" class="${inputCls} mt-1" /></div>
+        <div><label class="text-xs text-[var(--muted)]">Deduction Date</label><input id="p_date" type="date" value="${currentDate}" class="${inputCls} mt-1" /></div>
       `, () => {
-        if (!e.actuals) e.actuals = {};
-        if (!e.dates) e.dates = {};
-        if (!e.status) e.status = {};
+        if (!e.actuals) e.actuals = {}; if (!e.dates) e.dates = {}; if (!e.status) e.status = {};
         e.actuals[m] = Math.max(0, Number(document.getElementById('p_actual').value) || 0);
         e.dates[m] = document.getElementById('p_date').value || todayISO();
         e.status[m] = 'paid';
@@ -889,8 +863,7 @@
     };
 
     window.openCCPartPayModal = (id) => {
-      const cc = appData.creditCards.find(c => c.id === id);
-      if (!cc) return;
+      const cc = appData.creditCards.find(c => c.id === id); if (!cc) return;
       const s = getCCSummary(cc, ui.monthKey);
       const inputCls = 'w-full px-3 py-2 text-sm rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none tabular-nums';
       showModal(`Part Payment: ${cc.name}`, `
@@ -899,25 +872,16 @@
           <div class="flex justify-between"><span class="text-[var(--muted)]">Paid So Far</span><span class="font-semibold text-[var(--success)] tabular-nums">${fmt(s.paidAmount)}</span></div>
           <div class="flex justify-between"><span class="text-[var(--muted)]">Pending</span><span class="font-bold text-[var(--error)] tabular-nums">${fmt(s.pendingAmount)}</span></div>
         </div>
-        <div>
-          <label class="text-xs text-[var(--muted)]">Part Payment Amount (₹)</label>
-          <input id="pp_amt" type="number" value="${s.pendingAmount}" class="${inputCls} mt-1" />
-        </div>
-        <div>
-          <label class="text-xs text-[var(--muted)]">Payment Date</label>
-          <input id="pp_date" type="date" value="${todayISO()}" class="${inputCls} mt-1" />
-        </div>
+        <div><label class="text-xs text-[var(--muted)]">Part Payment Amount (₹)</label><input id="pp_amt" type="number" value="${s.pendingAmount}" class="${inputCls} mt-1" /></div>
+        <div><label class="text-xs text-[var(--muted)]">Payment Date</label><input id="pp_date" type="date" value="${todayISO()}" class="${inputCls} mt-1" /></div>
       `, () => {
         const payAmt = Math.max(0, Number(document.getElementById('pp_amt').value) || 0);
-        const payDate = document.getElementById('pp_date').value || todayISO();
         if (payAmt <= 0) return;
         if (!cc.monthlyBills) cc.monthlyBills = {};
-        const payments = [...s.bill.payments, { amount: payAmt, date: payDate }];
-        const newPaid = s.paidAmount + payAmt;
         cc.monthlyBills[ui.monthKey] = {
-          dueAmount: s.bill.dueAmount > 0 ? s.bill.dueAmount : s.totalDue,
-          paidAmount: newPaid,
-          payments
+          dueAmount: s.totalDue,
+          paidAmount: s.paidAmount + payAmt,
+          payments: [...s.bill.payments, { amount: payAmt, date: document.getElementById('pp_date').value || todayISO() }]
         };
         saveState();
       });
@@ -925,25 +889,22 @@
 
     window.openQuickOtherModal = () => {
       const inputCls = 'w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none';
-      const sources = [...appData.savingsAccounts.map(a => a.name), ...appData.creditCards.map(c => c.name)];
+      const sources = [...appData.savingsAccounts.map(a => a.name).sort(), ...appData.creditCards.map(c => c.name).sort()];
       showModal(`Add Other Expense (${formatMonthLabel(ui.monthKey)})`, `
         <input id="o_name" placeholder="e.g. Gift, Medical, Repair" class="${inputCls}" />
-        <select id="o_source" class="${inputCls}">
-          ${sources.map(s => `<option value="${s}">${s}</option>`).join('')}
-        </select>
-        <div>
-          <label class="text-xs text-[var(--muted)]">Amount (₹)</label>
-          <input id="o_amt" type="number" placeholder="0" class="${inputCls} tabular-nums mt-1" />
-        </div>
+        <select id="o_source" class="${inputCls}">${sources.map(s => `<option value="${s}">${s}</option>`).join('')}</select>
+        <div><label class="text-xs text-[var(--muted)]">Payment Month</label><input id="o_month" type="month" value="${ui.monthKey}" class="${inputCls} mt-1" /></div>
+        <div><label class="text-xs text-[var(--muted)]">Amount (₹)</label><input id="o_amt" type="number" placeholder="0" class="${inputCls} tabular-nums mt-1" /></div>
       `, () => {
         const name = document.getElementById('o_name').value.trim() || 'Other Expense';
         const source = document.getElementById('o_source').value;
+        const payMonth = document.getElementById('o_month').value || ui.monthKey;
         const amt = Math.max(0, Number(document.getElementById('o_amt').value) || 0);
         const cc = appData.creditCards.find(c => c.name === source);
         appData.expenses.push({
-          id: 'exp_' + Date.now(), name, type: 'Other', frequency: 'one-time', dueMonth: ui.monthKey,
+          id: 'exp_' + Date.now(), name, type: 'Other', frequency: 'one-time', dueMonth: payMonth,
           source, ccId: cc ? cc.id : '', defaultAmount: amt, startMonth: '', emiTotal: 0, endMonth: '',
-          amounts: { [ui.monthKey]: amt }, actuals: {}, dates: {}, status: { [ui.monthKey]: 'proposed' }
+          amounts: { [payMonth]: amt }, actuals: {}, dates: {}, status: { [payMonth]: 'proposed' }
         });
         saveState();
       });
@@ -952,18 +913,11 @@
     window.openQuickEdit = (type, id) => {
       const inputCls = 'w-full px-3 py-2 text-sm rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none tabular-nums';
       if (type === 'cc') {
-        const cc = appData.creditCards.find(c => c.id === id);
-        const s = getCCSummary(cc, ui.monthKey);
+        const cc = appData.creditCards.find(c => c.id === id), s = getCCSummary(cc, ui.monthKey);
         showModal(`Update ${cc.name} Bill (${formatMonthLabel(ui.monthKey)})`, `
           <p class="text-xs text-[var(--muted)]">Cycle: ${s.info.cycleLabel} · Due: ${s.info.dueLabel}. Includes posted EMIs (${fmt(s.attachedSum)}) + other card expenses.</p>
-          <div>
-            <label class="text-xs text-[var(--muted)]">Total Bill / Due Amount (₹)</label>
-            <input id="f_amt" type="number" value="${s.bill.dueAmount > 0 ? s.bill.dueAmount : s.totalDue}" class="${inputCls} mt-1" />
-          </div>
-          <div>
-            <label class="text-xs text-[var(--muted)]">Paid So Far (₹)</label>
-            <input id="f_paid" type="number" value="${s.paidAmount}" class="${inputCls} mt-1" />
-          </div>
+          <div><label class="text-xs text-[var(--muted)]">Total Bill / Due Amount (₹)</label><input id="f_amt" type="number" value="${s.totalDue}" class="${inputCls} mt-1" /></div>
+          <div><label class="text-xs text-[var(--muted)]">Paid So Far (₹)</label><input id="f_paid" type="number" value="${s.paidAmount}" class="${inputCls} mt-1" /></div>
         `, () => {
           const dueAmount = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
           const paidAmount = Math.max(0, Number(document.getElementById('f_paid').value) || 0);
@@ -973,23 +927,28 @@
         });
       } else if (type === 'account') {
         const acc = appData.savingsAccounts.find(a => a.id === id);
-        showModal(`Update ${acc.name}`, `
-          <p class="text-xs text-[var(--muted)]">Current Balance (₹)</p>
-          <input id="f_amt" type="number" value="${acc.balance}" class="${inputCls}" />
-        `, () => {
+        showModal(`Update ${acc.name}`, `<p class="text-xs text-[var(--muted)]">Current Balance (₹)</p><input id="f_amt" type="number" value="${acc.balance}" class="${inputCls}" />`, () => {
           acc.balance = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
           saveState();
         });
       } else if (type === 'income') {
         const inc = appData.incomes.find(i => i.id === id);
-        showModal(`Update ${inc.name}`, `
-          <p class="text-xs text-[var(--muted)]">Monthly Amount (₹)</p>
-          <input id="f_amt" type="number" value="${inc.amount}" class="${inputCls}" />
-        `, () => {
+        showModal(`Update ${inc.name}`, `<p class="text-xs text-[var(--muted)]">Monthly Amount (₹)</p><input id="f_amt" type="number" value="${inc.amount}" class="${inputCls}" />`, () => {
           inc.amount = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
           saveState();
         });
       }
+    };
+
+    window.onExpenseFormChange = () => {
+      const t = document.getElementById('m_type')?.value;
+      const f = document.getElementById('m_freq')?.value;
+      const emiBox = document.getElementById('emiTenureBox');
+      const annualBox = document.getElementById('annualMonthBox');
+      const oneTimeBox = document.getElementById('oneTimeMonthBox');
+      if (emiBox) emiBox.classList.toggle('hidden', t !== 'EMI');
+      if (annualBox) annualBox.classList.toggle('hidden', f !== 'annual');
+      if (oneTimeBox) oneTimeBox.classList.toggle('hidden', f !== 'one-time');
     };
 
     window.openMasterForm = (kind, id) => {
@@ -997,47 +956,54 @@
       const inputCls = 'w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none';
 
       if (kind === 'expense') {
-        const item = isNew ? { name: '', type: 'EMI', frequency: 'monthly', dueMonth: '', source: appData.savingsAccounts[0]?.name || 'Primary Savings', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '' } : appData.expenses.find(e => e.id === id);
-        const sources = [...appData.savingsAccounts.map(a => a.name), ...appData.creditCards.map(c => c.name)];
+        const item = isNew ? { name: '', type: 'EMI', frequency: 'monthly', dueMonth: '', source: appData.savingsAccounts[0]?.name || 'Primary Savings', defaultAmount: 0, startMonth: '', emiTotal: 0 } : appData.expenses.find(e => e.id === id);
+        const sources = [...appData.savingsAccounts.map(a => a.name).sort(), ...appData.creditCards.map(c => c.name).sort()];
         const currentAmt = isNew ? 0 : getExpenseAmount(item, ui.monthKey);
         const prog = isNew ? null : getEmiProgress(item, ui.monthKey);
         const curX = prog && prog.num >= 1 ? prog.num : '';
+        const freq = item.frequency || 'monthly';
+        const annualDue = (freq === 'annual' && item.dueMonth) ? item.dueMonth : ui.monthKey.split('-')[1];
+        const oneTimeDue = (freq === 'one-time' && item.dueMonth) ? item.dueMonth : ui.monthKey;
 
         showModal(isNew ? 'Add Expense Master' : 'Edit Expense Master', `
           <input id="m_name" placeholder="Expense Name" value="${item.name}" class="${inputCls}" />
           <div class="grid grid-cols-2 gap-2">
-            <select id="m_type" class="${inputCls}">
+            <select id="m_type" onchange="onExpenseFormChange()" class="${inputCls}">
               ${['EMI', 'Bill', 'Tax', 'Insurance', 'Subscription', 'Other'].map(t => `<option value="${t}" ${item.type === t ? 'selected' : ''}>${t}</option>`).join('')}
             </select>
-            <select id="m_freq" class="${inputCls}">
-              <option value="monthly" ${(item.frequency || 'monthly') === 'monthly' ? 'selected' : ''}>Monthly</option>
-              <option value="annual" ${item.frequency === 'annual' ? 'selected' : ''}>Annual (1x/yr)</option>
-              <option value="one-time" ${item.frequency === 'one-time' ? 'selected' : ''}>One-Time</option>
+            <select id="m_freq" onchange="onExpenseFormChange()" class="${inputCls}">
+              <option value="monthly" ${freq === 'monthly' ? 'selected' : ''}>Monthly</option>
+              <option value="annual" ${freq === 'annual' ? 'selected' : ''}>Annual (1x/yr)</option>
+              <option value="one-time" ${freq === 'one-time' ? 'selected' : ''}>One-Time</option>
             </select>
+          </div>
+          <div id="annualMonthBox" class="${freq === 'annual' ? '' : 'hidden'}">
+            <label class="text-xs text-[var(--muted)]">Payment Month (Every Year)</label>
+            <select id="m_annualMonth" class="${inputCls} mt-1">
+              ${MONTH_NAMES.map((mn, i) => {
+                const mm = String(i + 1).padStart(2, '0');
+                return `<option value="${mm}" ${annualDue === mm ? 'selected' : ''}>${mn}</option>`;
+              }).join('')}
+            </select>
+          </div>
+          <div id="oneTimeMonthBox" class="${freq === 'one-time' ? '' : 'hidden'}">
+            <label class="text-xs text-[var(--muted)]">Payment Month (One-Time)</label>
+            <input id="m_oneTimeMonth" type="month" value="${oneTimeDue}" class="${inputCls} mt-1" />
           </div>
           <select id="m_source" class="${inputCls}">
             ${sources.map(s => `<option value="${s}" ${item.source === s ? 'selected' : ''}>${s}</option>`).join('')}
           </select>
           <div>
-            <label class="text-xs text-[var(--muted)]">${formatMonthLabel(ui.monthKey)} / Default Budget (₹)</label>
+            <label class="text-xs text-[var(--muted)]">Budget Amount (₹)</label>
             <input id="m_amt" type="number" value="${currentAmt || item.defaultAmount || 0}" class="${inputCls} tabular-nums mt-1" />
           </div>
-          <div class="p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-2">
+          <div id="emiTenureBox" class="${item.type === 'EMI' ? '' : 'hidden'} p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-2">
             <p class="text-xs font-medium">EMI Tenure (Ongoing or Future)</p>
             <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label class="text-xs text-[var(--muted)]">Start Month</label>
-                <input id="m_start" type="month" value="${item.startMonth || ''}" class="${inputCls} mt-1" />
-              </div>
-              <div>
-                <label class="text-xs text-[var(--muted)]">Total Months (y)</label>
-                <input id="m_emiY" type="number" min="0" placeholder="e.g. 6" value="${item.emiTotal || ''}" class="${inputCls} tabular-nums mt-1" />
-              </div>
+              <div><label class="text-xs text-[var(--muted)]">Start Month</label><input id="m_start" type="month" value="${item.startMonth || ''}" class="${inputCls} mt-1" /></div>
+              <div><label class="text-xs text-[var(--muted)]">Total Months (y)</label><input id="m_emiY" type="number" min="0" placeholder="e.g. 6" value="${item.emiTotal || ''}" class="${inputCls} tabular-nums mt-1" /></div>
             </div>
-            <div>
-              <label class="text-xs text-[var(--muted)]">Or Current Payment # (x) in ${formatMonthLabel(ui.monthKey)}</label>
-              <input id="m_emiX" type="number" min="1" placeholder="Auto-sets Start Month" value="${curX}" class="${inputCls} tabular-nums mt-1" />
-            </div>
+            <div><label class="text-xs text-[var(--muted)]">Or Current Payment # (x) in ${formatMonthLabel(ui.monthKey)}</label><input id="m_emiX" type="number" min="1" placeholder="Auto-sets Start Month" value="${curX}" class="${inputCls} tabular-nums mt-1" /></div>
           </div>
         `, () => {
           const name = document.getElementById('m_name').value.trim() || 'Untitled Expense';
@@ -1045,29 +1011,31 @@
           const frequency = document.getElementById('m_freq').value;
           const source = document.getElementById('m_source').value;
           const amt = Math.max(0, Number(document.getElementById('m_amt').value) || 0);
-          let startMonth = document.getElementById('m_start').value || '';
-          const emiY = Number(document.getElementById('m_emiY').value) || 0;
-          const emiX = Number(document.getElementById('m_emiX').value) || 0;
-          if (!startMonth && emiX > 0) {
-            startMonth = shiftMonthKey(ui.monthKey, -(emiX - 1));
+          let dueMonth = '';
+          if (frequency === 'annual') dueMonth = document.getElementById('m_annualMonth').value;
+          else if (frequency === 'one-time') dueMonth = document.getElementById('m_oneTimeMonth').value || ui.monthKey;
+
+          let startMonth = '', emiY = 0;
+          if (type === 'EMI') {
+            startMonth = document.getElementById('m_start').value || '';
+            emiY = Number(document.getElementById('m_emiY').value) || 0;
+            const emiX = Number(document.getElementById('m_emiX').value) || 0;
+            if (!startMonth && emiX > 0) startMonth = shiftMonthKey(ui.monthKey, -(emiX - 1));
           }
-          const dueMonth = frequency === 'annual' ? ui.monthKey.split('-')[1] : (frequency === 'one-time' ? ui.monthKey : '');
           const cc = appData.creditCards.find(c => c.name === source);
 
           if (isNew) {
             appData.expenses.push({
               id: 'exp_' + Date.now(), name, type, frequency, dueMonth, source, ccId: cc ? cc.id : '',
               defaultAmount: amt, startMonth, emiTotal: emiY, endMonth: '',
-              amounts: { [ui.monthKey]: amt }, actuals: {}, dates: {}, status: { [ui.monthKey]: 'proposed' }
+              amounts: {}, actuals: {}, dates: {}, status: {}
             });
           } else {
-            item.name = name; item.type = type; item.frequency = frequency;
-            if (frequency === 'annual' && !item.dueMonth) item.dueMonth = dueMonth;
-            if (frequency === 'one-time' && !item.dueMonth) item.dueMonth = ui.monthKey;
+            item.name = name; item.type = type; item.frequency = frequency; item.dueMonth = dueMonth;
             item.source = source; item.ccId = cc ? cc.id : '';
             item.defaultAmount = amt; item.startMonth = startMonth; item.emiTotal = emiY;
-            if (!item.amounts) item.amounts = {};
-            item.amounts[ui.monthKey] = amt;
+            if (frequency !== 'monthly') item.amounts = {};
+            else { if (!item.amounts) item.amounts = {}; item.amounts[ui.monthKey] = amt; }
           }
           saveState();
         }, isNew ? null : () => {
@@ -1176,7 +1144,9 @@
       document.getElementById('modalBackdrop').classList.add('hidden');
       render();
     };
-    document.getElementById('modalDelete').onclick = () => {
+    document.getElementById('modalDelete').onclick = () => { document.getElementById('deleteConfirmBar').classList.remove('hidden'); };
+    document.getElementById('confirmDeleteNo').onclick = () => { document.getElementById('deleteConfirmBar').classList.add('hidden'); };
+    document.getElementById('confirmDeleteYes').onclick = () => {
       if (activeModalDelete) activeModalDelete();
       document.getElementById('modalBackdrop').classList.add('hidden');
       render();
