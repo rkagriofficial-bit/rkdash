@@ -408,7 +408,8 @@
       const paidAmount = bill.paidAmount;
       const pendingAmount = Math.max(0, totalDue - paidAmount);
       const isFullyPaid = totalDue > 0 && pendingAmount === 0;
-      return { info, bill, attachedEmis, attachedSum, totalDue, paidAmount, pendingAmount, isFullyPaid };
+      const hasNoDue = totalDue === 0;
+      return { info, bill, attachedEmis, attachedSum, totalDue, paidAmount, pendingAmount, isFullyPaid, hasNoDue };
     }
 
     function computeMetrics() {
@@ -518,14 +519,14 @@
                     </p>
                   </div>
                   <div class="text-right shrink-0">
-                    <p class="text-xs font-bold tabular-nums ${s.isFullyPaid ? 'text-[var(--success)]' : 'text-[var(--error)]'}">
-                      ${s.isFullyPaid ? '✓ Paid' : `Pending ${fmt(s.pendingAmount)}`}
+                    <p class="text-xs font-bold tabular-nums ${s.hasNoDue ? 'text-[var(--muted)]' : (s.isFullyPaid ? 'text-[var(--success)]' : 'text-[var(--error)]')}">
+                      ${s.hasNoDue ? 'No Due' : (s.isFullyPaid ? '✓ Paid' : `Pending ${fmt(s.pendingAmount)}`)}
                     </p>
                   </div>
                 </div>
                 <div class="flex gap-1.5">
-                  <button onclick="openCCPartPayModal('${cc.id}')" class="flex-1 py-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)] text-xs font-semibold">+ Part Pay</button>
-                  <button onclick="openQuickEdit('cc', '${cc.id}')" class="px-3 py-1.5 rounded-lg bg-[var(--secondary)] text-xs font-medium">Edit Bill</button>
+                  ${s.pendingAmount > 0 ? `<button onclick="openCCPartPayModal('${cc.id}')" class="flex-1 py-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)] text-xs font-semibold">+ Part Pay</button>` : ''}
+                  <button onclick="openQuickEdit('cc', '${cc.id}')" class="${s.pendingAmount > 0 ? 'px-3' : 'flex-1'} py-1.5 rounded-lg bg-[var(--secondary)] text-xs font-medium">${s.hasNoDue ? 'Enter Bill' : 'Edit Bill'}</button>
                 </div>
               </div>
             `;
@@ -639,8 +640,8 @@
                   </div>
                   <div class="text-right">
                     <p class="text-xs text-[var(--muted)]">Bill: <span class="font-semibold text-[var(--fg)] tabular-nums">${fmt(s.totalDue)}</span></p>
-                    <p class="text-xs font-bold tabular-nums ${s.isFullyPaid ? 'text-[var(--success)]' : 'text-[var(--error)]'}">
-                      ${s.isFullyPaid ? '✓ Fully Paid' : `Pending: ${fmt(s.pendingAmount)}`}
+                    <p class="text-xs font-bold tabular-nums ${s.hasNoDue ? 'text-[var(--muted)]' : (s.isFullyPaid ? 'text-[var(--success)]' : 'text-[var(--error)]')}">
+                      ${s.hasNoDue ? 'No Due' : (s.isFullyPaid ? '✓ Fully Paid' : `Pending: ${fmt(s.pendingAmount)}`)}
                     </p>
                   </div>
                 </div>
@@ -675,8 +676,8 @@
                   </div>
                 ` : ''}
 
-                <div class="grid grid-cols-2 gap-2">
-                  <button onclick="openCCPartPayModal('${cc.id}')" class="py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold">+ Add Part Pay</button>
+                <div class="grid ${s.pendingAmount > 0 ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
+                  ${s.pendingAmount > 0 ? `<button onclick="openCCPartPayModal('${cc.id}')" class="py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold">+ Add Part Pay</button>` : ''}
                   <button onclick="openQuickEdit('cc', '${cc.id}')" class="py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Enter / Edit Bill</button>
                 </div>
               </div>
