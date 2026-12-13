@@ -411,10 +411,10 @@
       const totalIncome = appData.incomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
       const totalSavings = appData.savingsAccounts.reduce((s, a) => s + (Number(a.balance) || 0), 0);
 
-      // 1. Committed Expenditure (Expected direct-bank payments this month, excluding postponed)
+      // 1. Committed Expenditure (Fixed from expected/budgeted non-CC expenses this month, excluding postponed)
       let committedExpenditure = 0;
       appData.expenses.forEach(e => {
-        const amt = getExpenseEffectiveAmount(e, m);
+        const amt = getExpenseAmount(e, m);
         if (amt <= 0) return;
         const st = getExpenseStatus(e, m);
         if (!e.ccId && st !== 'postponed') {
