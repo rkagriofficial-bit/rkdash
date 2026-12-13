@@ -44,18 +44,15 @@
   </style>
 </head>
 <body class="min-h-[100dvh] flex flex-col">
-  <!-- App Shell -->
   <div class="w-full max-w-md mx-auto flex-1 flex flex-col min-w-0 bg-[var(--bg)] sm:border-x sm:border-[var(--border)]">
     <!-- Top Bar -->
     <header class="sticky top-0 z-30 px-4 py-3 bg-[var(--card)] border-b border-[var(--border)] flex items-center justify-between gap-2">
       <div class="min-w-0">
         <div class="flex items-center gap-2">
           <h1 class="font-bold text-sm truncate">Budget Manager</h1>
-          <button onclick="openSettingsModal()" id="syncBadge" class="text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--muted)] truncate">
-            Local Mode
-          </button>
+          <button onclick="openSettingsModal()" id="syncBadge" class="text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--muted)] truncate">Local Mode</button>
         </div>
-        <p id="salaryInfoText" class="text-xs text-[var(--muted)] truncate">Salary: 3rd working day</p>
+        <p id="salaryInfoText" class="text-xs text-[var(--muted)] truncate">Next Salary: 3rd working day</p>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
         <select id="monthSelect" class="text-xs font-medium bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)] rounded-lg px-2 py-1.5 outline-none"></select>
@@ -95,7 +92,7 @@
 
   <!-- Modal -->
   <div id="modalBackdrop" class="hidden fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-3 z-50">
-    <div class="w-full max-w-sm bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-xl max-h-[85vh] overflow-y-auto">
+    <div class="w-full max-w-sm bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-xl max-h-[88vh] overflow-y-auto">
       <div class="flex items-center justify-between">
         <h3 id="modalTitle" class="text-sm font-semibold">Edit</h3>
         <button id="modalClose" class="text-xs text-[var(--muted)] px-2 py-1 rounded hover:bg-[var(--secondary)]">Close</button>
@@ -109,10 +106,9 @@
   </div>
 
   <script>
-    const STORAGE_KEY = 'budget_manager_data_v1';
+    const STORAGE_KEY = 'budget_manager_data_v2';
     const GSHEET_URL_KEY = 'budget_manager_gsheet_url';
     const THEME_KEY = 'budget_manager_theme';
-    // Hardcoded Google Apps Script Web App URL so every device auto-connects
     const DEFAULT_GSHEET_URL = 'https://script.google.com/macros/s/AKfycbwIvO-hxSAGd_YeNXj_Sq3ORXr6FJX9VmWOgjo1mCQ4J7LGIHlWKaGugBm-EFNIbhysmA/exec';
 
     function getGSheetUrl() {
@@ -124,7 +120,6 @@
       return localStorage.getItem(GSHEET_URL_KEY) || DEFAULT_GSHEET_URL || '';
     }
 
-    // Default seed data matching user's spreadsheet
     const DEFAULT_DATA = {
       incomes: [
         { id: 'inc1', name: 'Monthly Salary', amount: 52000 },
@@ -137,52 +132,53 @@
         { id: 'sa3', name: 'Savings Account 3', balance: 6500, isPrimary: false }
       ],
       creditCards: [
-        { id: 'cc1', name: 'SBI Card', billDay: 12, dueDay: 2, dueAmount: 8400, paid: false },
-        { id: 'cc2', name: 'RBL Card', billDay: 18, dueDay: 7, dueAmount: 4200, paid: false },
-        { id: 'cc3', name: 'Kiwi RuPay', billDay: 5, dueDay: 25, dueAmount: 3100, paid: true }
+        { id: 'cc1', name: 'SBI Card', billDay: 12, dueDay: 2, monthlyBills: {} },
+        { id: 'cc2', name: 'RBL Card', billDay: 18, dueDay: 7, monthlyBills: {} },
+        { id: 'cc3', name: 'Kiwi RuPay', billDay: 5, dueDay: 25, monthlyBills: {} }
       ],
       expenses: [
-        { id: '1', name: 'Personal Loan EMI', type: 'EMI', source: 'Primary Savings', ccId: '', defaultAmount: 10999, amounts: { '2026-12': 10999, '2027-01': 10999, '2027-02': 10999 }, status: {} },
-        { id: '2', name: 'Solar EMI', type: 'EMI', source: 'Primary Savings', ccId: '', defaultAmount: 3750, amounts: { '2026-12': 3750, '2027-01': 3750, '2027-02': 3750 }, status: {} },
-        { id: '3', name: 'Car Loan EMI', type: 'EMI', source: 'Savings Account 2', ccId: '', defaultAmount: 13000, amounts: { '2026-12': 13000, '2027-01': 13000, '2027-02': 13000 }, status: {} },
-        { id: '4', name: 'CC Personal Loan EMI', type: 'EMI', source: 'SBI Card', ccId: 'cc1', defaultAmount: 5375, amounts: { '2026-12': 5375, '2027-01': 5375, '2027-02': 5375 }, status: {} },
-        { id: '5', name: 'SBI Convert Emi', type: 'EMI', source: 'SBI Card', ccId: 'cc1', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '6', name: 'RBL EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '7', name: 'Mobile EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 2300, emiCurrent: 5, emiTotal: 6, emiAnchorMonth: '2026-12', amounts: { '2026-12': 2300, '2027-01': 2300, '2027-02': 0 }, status: {} },
-        { id: '8', name: 'Kiwi EMI', type: 'EMI', source: 'Kiwi RuPay', ccId: 'cc3', defaultAmount: 2566, amounts: { '2026-12': 2566, '2027-01': 2566, '2027-02': 2566 }, status: {} },
-        { id: '9', name: 'Postpaid', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 1945, amounts: { '2026-12': 1945, '2027-01': 1945, '2027-02': 1945 }, status: {} },
-        { id: '10', name: 'Kseb', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 285, amounts: { '2026-12': 285, '2027-01': 285, '2027-02': 285 }, status: {} },
-        { id: '11', name: 'Broadband', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 599, amounts: { '2026-12': 599, '2027-01': 599, '2027-02': 599 }, status: {} },
-        { id: '12', name: 'Professional Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 1250, '2027-02': 0 }, status: {} },
-        { id: '13', name: 'Land Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 4750, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '14', name: 'Income Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '15', name: 'Building Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '16', name: 'Insurance Ola', type: 'Insurance', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '17', name: 'Two wheeler Insurance', type: 'Insurance', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '18', name: 'Star Health', type: 'Insurance', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '19', name: 'Car Insurance', type: 'Insurance', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '20', name: 'Youtube', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '21', name: 'Tata Play', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '22', name: 'Google One', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '23', name: 'Truecaller', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '24', name: 'Hotstar', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '25', name: 'Drivvo', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '26', name: 'Amazon', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '27', name: 'Zee5', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '28', name: 'Kaspersky', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '29', name: 'Microsoft Office 365', type: 'Subscription', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 6900, '2027-02': 0 }, status: {} },
-        { id: '30', name: 'CIBIL', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
-        { id: '31', name: 'RBLSubscription', type: 'Subscription', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} }
+        { id: '1', name: 'Personal Loan EMI', type: 'EMI', frequency: 'monthly', dueMonth: '', source: 'Primary Savings', ccId: '', defaultAmount: 10999, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '2', name: 'Solar EMI', type: 'EMI', frequency: 'monthly', dueMonth: '', source: 'Primary Savings', ccId: '', defaultAmount: 3750, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '3', name: 'Car Loan EMI', type: 'EMI', frequency: 'monthly', dueMonth: '', source: 'Savings Account 2', ccId: '', defaultAmount: 13000, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '4', name: 'CC Personal Loan EMI', type: 'EMI', frequency: 'monthly', dueMonth: '', source: 'SBI Card', ccId: 'cc1', defaultAmount: 5375, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '5', name: 'SBI Convert Emi', type: 'EMI', frequency: 'monthly', dueMonth: '', source: 'SBI Card', ccId: 'cc1', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '6', name: 'RBL EMI', type: 'EMI', frequency: 'monthly', dueMonth: '', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '7', name: 'Mobile EMI', type: 'EMI', frequency: 'monthly', dueMonth: '', source: 'RBL Card', ccId: 'cc2', defaultAmount: 2300, startMonth: '2026-08', emiTotal: 6, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '8', name: 'Kiwi EMI', type: 'EMI', frequency: 'monthly', dueMonth: '', source: 'Kiwi RuPay', ccId: 'cc3', defaultAmount: 2566, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '9', name: 'Postpaid', type: 'Bill', frequency: 'monthly', dueMonth: '', source: 'Primary Savings', ccId: '', defaultAmount: 1945, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '10', name: 'Kseb', type: 'Bill', frequency: 'monthly', dueMonth: '', source: 'Primary Savings', ccId: '', defaultAmount: 285, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '11', name: 'Broadband', type: 'Bill', frequency: 'monthly', dueMonth: '', source: 'Primary Savings', ccId: '', defaultAmount: 599, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '12', name: 'Professional Tax', type: 'Tax', frequency: 'annual', dueMonth: '01', source: 'Primary Savings', ccId: '', defaultAmount: 1250, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '13', name: 'Land Tax', type: 'Tax', frequency: 'annual', dueMonth: '12', source: 'Primary Savings', ccId: '', defaultAmount: 4750, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '14', name: 'Income Tax', type: 'Tax', frequency: 'annual', dueMonth: '03', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '15', name: 'Building Tax', type: 'Tax', frequency: 'annual', dueMonth: '03', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '16', name: 'Insurance Ola', type: 'Insurance', frequency: 'annual', dueMonth: '06', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '17', name: 'Two wheeler Insurance', type: 'Insurance', frequency: 'annual', dueMonth: '06', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '18', name: 'Star Health', type: 'Insurance', frequency: 'annual', dueMonth: '06', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '19', name: 'Car Insurance', type: 'Insurance', frequency: 'annual', dueMonth: '06', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '20', name: 'Youtube', type: 'Subscription', frequency: 'monthly', dueMonth: '', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '21', name: 'Tata Play', type: 'Subscription', frequency: 'monthly', dueMonth: '', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '22', name: 'Google One', type: 'Subscription', frequency: 'annual', dueMonth: '01', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '23', name: 'Truecaller', type: 'Subscription', frequency: 'annual', dueMonth: '01', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '24', name: 'Hotstar', type: 'Subscription', frequency: 'annual', dueMonth: '01', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '25', name: 'Drivvo', type: 'Subscription', frequency: 'annual', dueMonth: '01', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '26', name: 'Amazon', type: 'Subscription', frequency: 'annual', dueMonth: '01', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '27', name: 'Zee5', type: 'Subscription', frequency: 'annual', dueMonth: '01', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '28', name: 'Kaspersky', type: 'Subscription', frequency: 'annual', dueMonth: '01', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '29', name: 'Microsoft Office 365', type: 'Subscription', frequency: 'annual', dueMonth: '01', source: 'RBL Card', ccId: 'cc2', defaultAmount: 6900, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '30', name: 'CIBIL', type: 'Subscription', frequency: 'annual', dueMonth: '01', source: 'Primary Savings', ccId: '', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} },
+        { id: '31', name: 'RBLSubscription', type: 'Subscription', frequency: 'annual', dueMonth: '01', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '', amounts: {}, actuals: {}, dates: {}, status: {} }
       ]
     };
 
-    // --- Month Helpers ---
+    const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    // --- Date & Month Helpers ---
     function getMonthKey(date) {
-      const y = date.getFullYear();
-      const m = String(date.getMonth() + 1).padStart(2, '0');
-      return `${y}-${m}`;
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
     }
     function formatMonthLabel(key) {
+      if (!key) return '';
       const [y, m] = key.split('-').map(Number);
       return new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'short', year: 'numeric' });
     }
@@ -190,39 +186,52 @@
       const [y, m] = key.split('-').map(Number);
       return getMonthKey(new Date(y, m, 1));
     }
+    function getPrevMonthKey(key) {
+      const [y, m] = key.split('-').map(Number);
+      return getMonthKey(new Date(y, m - 2, 1));
+    }
+    function shiftMonthKey(key, delta) {
+      const [y, m] = key.split('-').map(Number);
+      return getMonthKey(new Date(y, (m - 1) + delta, 1));
+    }
     function buildMonthOptions() {
       const now = new Date();
       const keys = [];
-      for (let i = -1; i <= 5; i++) {
+      for (let i = -1; i <= 6; i++) {
         keys.push(getMonthKey(new Date(now.getFullYear(), now.getMonth() + i, 1)));
       }
       return keys;
     }
+    function todayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    function formatShortDate(iso) {
+      if (!iso) return '';
+      const p = iso.split('-').map(Number);
+      if (p.length !== 3) return iso;
+      return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
 
-    // --- 3rd Working Day Salary Calculator (Mon-Fri) ---
+    // 3rd working day (Mon-Fri)
     function getThirdWorkingDay(year, monthIndex) {
       let count = 0;
       for (let d = 1; d <= 10; d++) {
         const dt = new Date(year, monthIndex, d);
-        const day = dt.getDay();
-        if (day !== 0 && day !== 6) {
+        if (dt.getDay() !== 0 && dt.getDay() !== 6) {
           count++;
           if (count === 3) return dt;
         }
       }
       return new Date(year, monthIndex, 3);
     }
-
     function getSalaryCountdown() {
       const now = new Date();
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       let salDate = getThirdWorkingDay(today.getFullYear(), today.getMonth());
-      if (today >= salDate) {
-        salDate = getThirdWorkingDay(today.getFullYear(), today.getMonth() + 1);
-      }
+      if (today >= salDate) salDate = getThirdWorkingDay(today.getFullYear(), today.getMonth() + 1);
       const diffDays = Math.max(1, Math.ceil((salDate - today) / (1000 * 60 * 60 * 24)));
-      const label = salDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      return { daysUntilSalary: diffDays, nextSalaryLabel: label };
+      return { daysUntilSalary: diffDays, nextSalaryLabel: salDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) };
     }
 
     // --- App State ---
@@ -244,10 +253,10 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (!parsed.incomes || parsed.incomes.length === 0) parsed.incomes = JSON.parse(JSON.stringify(DEFAULT_DATA.incomes));
-          if (!parsed.savingsAccounts || parsed.savingsAccounts.length === 0) parsed.savingsAccounts = JSON.parse(JSON.stringify(DEFAULT_DATA.savingsAccounts));
-          if (!parsed.creditCards || parsed.creditCards.length === 0) parsed.creditCards = JSON.parse(JSON.stringify(DEFAULT_DATA.creditCards));
-          if (!parsed.expenses || parsed.expenses.length === 0) parsed.expenses = JSON.parse(JSON.stringify(DEFAULT_DATA.expenses));
+          if (!parsed.incomes || !parsed.incomes.length) parsed.incomes = JSON.parse(JSON.stringify(DEFAULT_DATA.incomes));
+          if (!parsed.savingsAccounts || !parsed.savingsAccounts.length) parsed.savingsAccounts = JSON.parse(JSON.stringify(DEFAULT_DATA.savingsAccounts));
+          if (!parsed.creditCards || !parsed.creditCards.length) parsed.creditCards = JSON.parse(JSON.stringify(DEFAULT_DATA.creditCards));
+          if (!parsed.expenses || !parsed.expenses.length) parsed.expenses = JSON.parse(JSON.stringify(DEFAULT_DATA.expenses));
           return parsed;
         }
       } catch (e) {}
@@ -278,7 +287,6 @@
         if (json.ok && json.data) {
           const d = json.data;
           let needsBackfill = false;
-
           if ((d.incomes || []).length > 0) appData.incomes = d.incomes;
           else { appData.incomes = JSON.parse(JSON.stringify(DEFAULT_DATA.incomes)); needsBackfill = true; }
 
@@ -292,11 +300,8 @@
           else { appData.expenses = JSON.parse(JSON.stringify(DEFAULT_DATA.expenses)); needsBackfill = true; }
 
           localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
-          if (needsBackfill) {
-            await pushToGSheet(url);
-          } else {
-            setSyncBadge('Synced');
-          }
+          if (needsBackfill) await pushToGSheet(url);
+          else setSyncBadge('Synced');
           render();
         } else {
           setSyncBadge('Sync Error');
@@ -323,69 +328,55 @@
 
     const fmt = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
 
-    function getPrevMonthKey(key) {
-      const [y, m] = key.split('-').map(Number);
-      return getMonthKey(new Date(y, m - 2, 1));
-    }
-
-    function todayISO() {
-      const d = new Date();
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    }
-
-    function formatShortDate(iso) {
-      if (!iso) return '';
-      const parts = iso.split('-').map(Number);
-      if (parts.length !== 3) return iso;
-      return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    }
-
+    // --- Expense Rules: EMI Start/Tenure, Frequency, Deferrability ---
     function getEmiProgress(e, mKey) {
-      if (!e.emiTotal || !e.emiCurrent || !e.emiAnchorMonth) return null;
+      if (e.type !== 'EMI' || !e.emiTotal || !e.startMonth) return null;
       const [y, m] = mKey.split('-').map(Number);
-      const [ay, am] = e.emiAnchorMonth.split('-').map(Number);
-      const diff = (y - ay) * 12 + (m - am);
-      const num = Number(e.emiCurrent) + diff;
+      const [sy, sm] = e.startMonth.split('-').map(Number);
+      const num = (y - sy) * 12 + (m - sm) + 1;
       const total = Number(e.emiTotal);
-      if (num > total) return { active: false, ended: true, num, total, label: 'Ended' };
-      if (num < 1) return { active: false, ended: false, num, total, label: `Starts later` };
-      return {
-        active: true,
-        ended: false,
-        num,
-        total,
-        label: num === total ? `${num}/${total} Final` : `${num}/${total}`
-      };
+      if (num < 1) return { active: false, state: 'upcoming', num, total, label: `Starts ${formatMonthLabel(e.startMonth)}` };
+      if (num > total) return { active: false, state: 'ended', num, total, label: 'Ended' };
+      return { active: true, state: 'active', num, total, label: num === total ? `${num}/${total} Final` : `${num}/${total}` };
     }
 
     function getExpenseAmount(e, mKey) {
+      if (e.amounts && e.amounts[mKey] !== undefined) return Number(e.amounts[mKey]) || 0;
       const prog = getEmiProgress(e, mKey);
       if (prog && !prog.active) return 0;
       if (e.endMonth && mKey > e.endMonth) return 0;
-      if (e.amounts && e.amounts[mKey] !== undefined) return Number(e.amounts[mKey]) || 0;
+      if (e.startMonth && mKey < e.startMonth) return 0;
+      const freq = e.frequency || 'monthly';
+      if (freq === 'one-time') {
+        return e.dueMonth === mKey ? (Number(e.defaultAmount) || 0) : 0;
+      }
+      if (freq === 'annual') {
+        const mm = mKey.split('-')[1];
+        return e.dueMonth === mm ? (Number(e.defaultAmount) || 0) : 0;
+      }
       return Number(e.defaultAmount) || 0;
     }
 
     function getExpenseActual(e, mKey) {
       return (e.actuals && e.actuals[mKey] !== undefined && e.actuals[mKey] !== '') ? Number(e.actuals[mKey]) : null;
     }
-
     function getExpenseDate(e, mKey) {
       return (e.dates && e.dates[mKey]) ? e.dates[mKey] : '';
     }
-
     function getExpenseStatus(e, mKey) {
       return (e.status && e.status[mKey]) ? e.status[mKey] : 'proposed';
     }
 
-    function getExpenseEffectiveAmount(e, mKey) {
-      const st = getExpenseStatus(e, mKey);
-      const actual = getExpenseActual(e, mKey);
-      if (st === 'paid' && actual !== null) return actual;
-      return getExpenseAmount(e, mKey);
+    // Defer rules: EMIs and Monthly Subscriptions CANNOT be deferred.
+    // Annual Subscriptions, Bills, Taxes, Insurance, and Other (e.g. Gifts) CAN be deferred.
+    function canDeferExpense(e) {
+      if (e.ccId) return false;
+      if (e.type === 'EMI') return false;
+      if (e.type === 'Subscription' && (e.frequency || 'monthly') === 'monthly') return false;
+      return true;
     }
 
-    // CC billing cycle spans previous month to current month when dueDay < billDay (e.g. Bill 12th -> Due 2nd next month)
+    // --- Credit Card Billing Cycle & Part Payment Helpers ---
     function getCCBillingInfo(cc, mKey) {
       const [y, m] = mKey.split('-').map(Number);
       const spansPrevMonth = cc.dueDay < cc.billDay;
@@ -394,37 +385,30 @@
       const cycleStart = new Date(billDate.getFullYear(), billDate.getMonth() - 1, cc.billDay + 1);
       const dueDate = new Date(y, m - 1, cc.dueDay);
       const f = (dt) => dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      return {
-        cycleMonthKey,
-        cycleLabel: `${f(cycleStart)} – ${f(billDate)}`,
-        dueLabel: f(dueDate)
-      };
+      return { cycleMonthKey, cycleLabel: `${f(cycleStart)} – ${f(billDate)}`, dueLabel: f(dueDate) };
     }
 
     function getCCMonthlyBill(cc, mKey) {
-      if (cc.monthlyBills && cc.monthlyBills[mKey]) {
-        const b = cc.monthlyBills[mKey];
-        return {
-          dueAmount: Number(b.dueAmount) || 0,
-          paid: !!b.paid,
-          deductionDate: b.deductionDate || '',
-          includesEmi: b.includesEmi !== false
-        };
-      }
-      return { dueAmount: cc.dueAmount || 0, paid: !!cc.paid, deductionDate: '', includesEmi: true };
+      const b = (cc.monthlyBills && cc.monthlyBills[mKey]) ? cc.monthlyBills[mKey] : {};
+      return {
+        dueAmount: Number(b.dueAmount) || 0,
+        paidAmount: Number(b.paidAmount) || 0,
+        payments: Array.isArray(b.payments) ? b.payments : []
+      };
     }
 
-    function getCCEffectiveBill(cc, mKey) {
+    // CC Bill ALWAYS includes EMIs posted to that card.
+    // Before bill is entered (dueAmount === 0), attached EMIs serve as the expected baseline.
+    function getCCSummary(cc, mKey) {
       const info = getCCBillingInfo(cc, mKey);
       const bill = getCCMonthlyBill(cc, mKey);
-      const attachedSum = appData.expenses
-        .filter(e => e.ccId === cc.id && getExpenseStatus(e, info.cycleMonthKey) !== 'postponed')
-        .reduce((s, e) => s + getExpenseEffectiveAmount(e, info.cycleMonthKey), 0);
-      let effective = attachedSum;
-      if (bill.dueAmount > 0) {
-        effective = bill.includesEmi ? bill.dueAmount : (bill.dueAmount + attachedSum);
-      }
-      return { effective, attachedSum, bill, info };
+      const attachedEmis = appData.expenses.filter(e => e.ccId === cc.id && getExpenseAmount(e, info.cycleMonthKey) > 0);
+      const attachedSum = attachedEmis.reduce((s, e) => s + getExpenseAmount(e, info.cycleMonthKey), 0);
+      const totalDue = bill.dueAmount > 0 ? bill.dueAmount : attachedSum;
+      const paidAmount = bill.paidAmount;
+      const pendingAmount = Math.max(0, totalDue - paidAmount);
+      const isFullyPaid = totalDue > 0 && pendingAmount === 0;
+      return { info, bill, attachedEmis, attachedSum, totalDue, paidAmount, pendingAmount, isFullyPaid };
     }
 
     function computeMetrics() {
@@ -432,109 +416,116 @@
       const totalIncome = appData.incomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
       const totalSavings = appData.savingsAccounts.reduce((s, a) => s + (Number(a.balance) || 0), 0);
 
-      // 1. Committed Expenditure (Fixed from expected/budgeted non-CC expenses this month, excluding postponed)
-      let committedExpenditure = 0;
+      // Savings-Account committed expenses (fixed from budgeted/expected, excluding postponed)
+      let committedSavingsExp = 0;
       appData.expenses.forEach(e => {
+        if (e.ccId) return;
         const amt = getExpenseAmount(e, m);
         if (amt <= 0) return;
-        const st = getExpenseStatus(e, m);
-        if (!e.ccId && st !== 'postponed') {
-          committedExpenditure += amt;
-        }
+        if (getExpenseStatus(e, m) !== 'postponed') committedSavingsExp += amt;
       });
 
-      // 2. CC Bills Due to Pay This Month (respects whether due covers expected EMI or not)
-      let ccBillsDue = 0;
+      // Credit Card bills (EMI-inclusive)
+      let totalCCBills = 0;
+      let totalCCPaid = 0;
+      let totalCCPending = 0;
       appData.creditCards.forEach(cc => {
-        ccBillsDue += getCCEffectiveBill(cc, m).effective;
+        const s = getCCSummary(cc, m);
+        totalCCBills += s.totalDue;
+        totalCCPaid += s.paidAmount;
+        totalCCPending += s.pendingAmount;
       });
 
-      // 3. Available for Daily Expenses (Balance) = Salary - Committed Expenditure - CC Bills Due
+      const totalRequired = committedSavingsExp + totalCCBills;
+      const availableDaily = Math.max(0, totalIncome - totalRequired);
+      const additionalRequired = Math.max(0, totalRequired - totalIncome);
       const { daysUntilSalary, nextSalaryLabel } = getSalaryCountdown();
-      const availableDaily = totalIncome - committedExpenditure - ccBillsDue;
       const dailyPerDay = availableDaily / Math.max(1, daysUntilSalary);
 
       return {
-        totalIncome, committedExpenditure, ccBillsDue, totalSavings,
-        availableDaily, dailyPerDay, daysUntilSalary, nextSalaryLabel
+        totalIncome, committedSavingsExp, totalCCBills, totalCCPaid, totalCCPending,
+        totalRequired, availableDaily, additionalRequired, dailyPerDay,
+        daysUntilSalary, nextSalaryLabel, totalSavings
       };
     }
 
     function renderHome() {
       const kpi = computeMetrics();
-      const isShort = kpi.availableDaily < 0;
-      const pending = appData.expenses
+      const pendingBankItems = appData.expenses
         .filter(e => !e.ccId && getExpenseAmount(e, ui.monthKey) > 0 && getExpenseStatus(e, ui.monthKey) === 'proposed')
-        .slice(0, 5);
+        .slice(0, 6);
 
       return `
+        <!-- Salary & Monthly Outlay -->
         <section class="rounded-2xl p-4 bg-[var(--card)] border border-[var(--border)] space-y-3">
-          <div class="space-y-2 text-xs">
+          <div class="space-y-1.5 text-xs">
             <div class="flex items-center justify-between">
-              <span class="text-[var(--muted)]">Salary Expected / Received</span>
+              <span class="text-[var(--muted)]">Salary & Allowances</span>
               <span class="font-semibold tabular-nums text-[var(--success)]">+${fmt(kpi.totalIncome)}</span>
             </div>
             <div class="flex items-center justify-between">
-              <span class="text-[var(--muted)]">Committed Expenditure</span>
-              <span class="font-semibold tabular-nums">-${fmt(kpi.committedExpenditure)}</span>
+              <span class="text-[var(--muted)]">Savings-Account Commitments</span>
+              <span class="font-semibold tabular-nums">-${fmt(kpi.committedSavingsExp)}</span>
             </div>
             <div class="flex items-center justify-between">
-              <span class="text-[var(--muted)]">CC Bills Due This Month</span>
-              <span class="font-semibold tabular-nums">-${fmt(kpi.ccBillsDue)}</span>
+              <span class="text-[var(--muted)]">Credit Card Bills (EMI-inclusive)</span>
+              <span class="font-semibold tabular-nums">-${fmt(kpi.totalCCBills)}</span>
+            </div>
+            <div class="flex items-center justify-between pt-1.5 border-t border-[var(--border)] font-semibold">
+              <span>Total Required This Month</span>
+              <span class="tabular-nums">${fmt(kpi.totalRequired)}</span>
             </div>
           </div>
 
-          <div class="pt-3 border-t border-[var(--border)] flex items-start justify-between gap-2">
-            <div>
-              <p class="text-xs font-medium text-[var(--muted)]">Available for Daily Expenses (Balance)</p>
-              <p class="text-2xl font-bold tabular-nums mt-0.5 ${isShort ? 'text-[var(--error)]' : ''}">${fmt(kpi.availableDaily)}</p>
+          <!-- Two Columns: Available for Daily Expenses vs Additional Amount Required -->
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <div class="p-3 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
+              <p class="text-xs text-[var(--muted)]">Available for Daily</p>
+              <p class="text-xl font-bold tabular-nums mt-0.5 ${kpi.availableDaily > 0 ? 'text-[var(--success)]' : ''}">${fmt(kpi.availableDaily)}</p>
               <p class="text-xs text-[var(--muted)] mt-0.5">
-                ${isShort ? 'Monthly budget short on salary day' : `${fmt(kpi.dailyPerDay)} / day · ${kpi.daysUntilSalary}d left (Next: ${kpi.nextSalaryLabel})`}
+                ${kpi.availableDaily > 0 ? `${fmt(kpi.dailyPerDay)}/day · ${kpi.daysUntilSalary}d` : 'Zero daily buffer'}
               </p>
             </div>
-            <span class="text-xs px-2.5 py-1 rounded-full font-medium bg-[var(--secondary)]">${kpi.daysUntilSalary}d</span>
+            <div class="p-3 rounded-xl border ${kpi.additionalRequired > 0 ? 'bg-[var(--error)]/10 border-[var(--error)]/40' : 'bg-[var(--bg)] border-[var(--border)]'}">
+              <p class="text-xs ${kpi.additionalRequired > 0 ? 'text-[var(--error)] font-medium' : 'text-[var(--muted)]'}">Additional Required</p>
+              <p class="text-xl font-bold tabular-nums mt-0.5 ${kpi.additionalRequired > 0 ? 'text-[var(--error)]' : ''}">${fmt(kpi.additionalRequired)}</p>
+              <p class="text-xs text-[var(--muted)] mt-0.5">
+                ${kpi.additionalRequired > 0 ? 'Shortfall this month' : 'Covered by salary'}
+              </p>
+            </div>
           </div>
         </section>
 
+        <!-- Credit Card Bills Pending (with Part Payment) -->
         <section class="space-y-2">
           <div class="flex items-center justify-between">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Savings Accounts (${appData.savingsAccounts.length})</h2>
-            <span class="text-xs text-[var(--muted)] tabular-nums">Total: ${fmt(kpi.totalSavings)}</span>
-          </div>
-          <div class="grid grid-cols-3 gap-2">
-            ${appData.savingsAccounts.map(acc => `
-              <button onclick="openQuickEdit('account', '${acc.id}')" class="text-left p-2.5 rounded-xl bg-[var(--card)] border ${acc.isPrimary ? 'border-[var(--primary)]' : 'border-[var(--border)]'} space-y-1 min-w-0">
-                <div class="flex items-center justify-between gap-1">
-                  <span class="text-xs font-medium truncate">${acc.name.split(' ')[0]}</span>
-                  ${acc.isPrimary ? '<span class="w-2 h-2 rounded-full bg-[var(--primary)] shrink-0"></span>' : ''}
-                </div>
-                <p class="text-xs font-bold tabular-nums truncate">${fmt(acc.balance)}</p>
-                <p class="text-xs text-[var(--muted)] truncate">${acc.isPrimary ? 'Primary' : 'Savings'}</p>
-              </button>
-            `).join('')}
-          </div>
-        </section>
-
-        <section class="space-y-2">
-          <div class="flex items-center justify-between">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Credit Cards (Includes EMI)</h2>
-            <button onclick="switchTab('cards')" class="text-xs text-[var(--primary)] font-medium">Manage →</button>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">CC Bills Pending (${fmt(kpi.totalCCPending)})</h2>
+            <button onclick="switchTab('cards')" class="text-xs text-[var(--primary)] font-medium">Details →</button>
           </div>
           <div class="space-y-2">
             ${appData.creditCards.map(cc => {
-              const { effective, attachedSum, bill, info } = getCCEffectiveBill(cc, ui.monthKey);
+              const s = getCCSummary(cc, ui.monthKey);
               return `
-              <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <span class="text-xs font-semibold truncate">${cc.name}</span>
-                    <span class="text-xs px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted)]">${info.cycleLabel}</span>
+              <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-xs font-semibold truncate">${cc.name}</span>
+                      <span class="text-xs px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted)]">${s.info.cycleLabel}</span>
+                    </div>
+                    <p class="text-xs text-[var(--muted)] mt-0.5">
+                      Due ${s.info.dueLabel} · Bill ${fmt(s.totalDue)} · Paid <span class="text-[var(--success)] font-medium tabular-nums">${fmt(s.paidAmount)}</span>
+                    </p>
                   </div>
-                  <p class="text-xs text-[var(--muted)]">Due ${info.dueLabel} · ${bill.paid ? 'Paid' : 'Pending'}${attachedSum > 0 ? (bill.includesEmi ? ' · EMI incl.' : ` · +${fmt(attachedSum)} EMI`) : ''}</p>
+                  <div class="text-right shrink-0">
+                    <p class="text-xs font-bold tabular-nums ${s.isFullyPaid ? 'text-[var(--success)]' : 'text-[var(--error)]'}">
+                      ${s.isFullyPaid ? '✓ Paid' : `Pending ${fmt(s.pendingAmount)}`}
+                    </p>
+                  </div>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  <span class="text-xs font-bold tabular-nums ${bill.paid ? 'line-through text-[var(--muted)]' : ''}">${fmt(effective)}</span>
-                  <button onclick="openQuickEdit('cc', '${cc.id}')" class="text-xs px-2.5 py-1 rounded-lg bg-[var(--secondary)] font-medium">Edit</button>
+                <div class="flex gap-1.5">
+                  <button onclick="openCCPartPayModal('${cc.id}')" class="flex-1 py-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)] text-xs font-semibold">+ Part Pay</button>
+                  <button onclick="openQuickEdit('cc', '${cc.id}')" class="px-3 py-1.5 rounded-lg bg-[var(--secondary)] text-xs font-medium">Edit Bill</button>
                 </div>
               </div>
             `;
@@ -542,12 +533,13 @@
           </div>
         </section>
 
+        <!-- Savings-Account Payments Needed -->
         <section class="space-y-2">
           <div class="flex items-center justify-between">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Pending Direct-Bank Items</h2>
-            <button onclick="switchTab('expenses')" class="text-xs text-[var(--primary)] font-medium">Full sheet →</button>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Savings-Account Payments</h2>
+            <button onclick="switchTab('expenses')" class="text-xs text-[var(--primary)] font-medium">All expenses →</button>
           </div>
-          ${pending.length === 0 ? `<div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] text-center text-xs text-[var(--muted)]">All direct-bank items for ${formatMonthLabel(ui.monthKey)} are settled!</div>` : `<div class="space-y-2">${pending.map(e => renderExpenseRow(e)).join('')}</div>`}
+          ${pendingBankItems.length === 0 ? `<div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] text-center text-xs text-[var(--muted)]">All savings-account payments for ${formatMonthLabel(ui.monthKey)} are settled!</div>` : `<div class="space-y-2">${pendingBankItems.map(e => renderExpenseRow(e)).join('')}</div>`}
         </section>
       `;
     }
@@ -559,24 +551,33 @@
       const dDate = getExpenseDate(e, m);
       const st = getExpenseStatus(e, m);
       const prog = getEmiProgress(e, m);
+      const isCC = !!e.ccId;
+      const deferAllowed = canDeferExpense(e);
+      const freqBadge = e.frequency === 'annual' ? `Annual (${MONTH_NAMES[Number(e.dueMonth || 1) - 1] || ''})` : (e.frequency === 'one-time' ? 'One-Time' : '');
       const hasActual = actual !== null && st === 'paid';
+
       return `
         <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5">
-              <span class="text-xs font-semibold truncate ${st === 'paid' ? 'line-through text-[var(--muted)]' : ''}">${e.name}</span>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-xs font-semibold truncate ${st === 'paid' && !isCC ? 'line-through text-[var(--muted)]' : ''}">${e.name}</span>
               <span class="text-xs px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted)] shrink-0">${e.type}</span>
-              ${prog ? `<span class="text-xs px-1.5 py-0.5 rounded ${prog.ended ? 'bg-[var(--error)]/15 text-[var(--error)]' : 'bg-[var(--primary)]/15 text-[var(--primary)]'} shrink-0">${prog.label}</span>` : ''}
+              ${prog ? `<span class="text-xs px-1.5 py-0.5 rounded ${prog.state === 'ended' ? 'bg-[var(--error)]/15 text-[var(--error)]' : (prog.state === 'upcoming' ? 'bg-[var(--warning)]/15 text-[var(--warning)]' : 'bg-[var(--primary)]/15 text-[var(--primary)]')} shrink-0">${prog.label}</span>` : ''}
+              ${freqBadge ? `<span class="text-xs px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted)] shrink-0">${freqBadge}</span>` : ''}
             </div>
             <p class="text-xs text-[var(--muted)] truncate mt-0.5">
-              ${e.source || 'Unassigned'}${e.ccId ? ' (in CC)' : ''} · <button onclick="openMasterForm('expense', '${e.id}')" class="underline decoration-dotted">Budget <span class="font-semibold text-[var(--fg)] tabular-nums">${fmt(budget)}</span></button>
+              ${e.source || 'Unassigned'} · <button onclick="openMasterForm('expense', '${e.id}')" class="underline decoration-dotted">Budget <span class="font-semibold text-[var(--fg)] tabular-nums">${fmt(budget)}</span></button>
               ${hasActual ? ` · Actual <span class="font-semibold text-[var(--success)] tabular-nums">${fmt(actual)}</span>` : ''}
               ${dDate ? ` · ${formatShortDate(dDate)}` : ''}
             </p>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button onclick="${st === 'paid' ? `setExpenseStatus('${e.id}', 'proposed')` : `openPayModal('${e.id}')`}" class="text-xs px-2.5 py-1.5 rounded-lg font-medium border ${st === 'paid' ? 'bg-[var(--success)]/15 border-[var(--success)] text-[var(--success)]' : 'bg-[var(--secondary)] border-transparent'}">${st === 'paid' ? '✓ Paid' : 'Pay'}</button>
-            <button onclick="setExpenseStatus('${e.id}', '${st === 'postponed' ? 'proposed' : 'postponed'}')" class="text-xs px-2 py-1.5 rounded-lg font-medium border ${st === 'postponed' ? 'bg-[var(--warning)]/15 border-[var(--warning)] text-[var(--warning)]' : 'bg-[var(--secondary)] border-transparent text-[var(--muted)]'}">${st === 'postponed' ? 'Moved' : 'Defer'}</button>
+            ${isCC ? `
+              <span class="text-xs px-2 py-1 rounded-lg bg-[var(--secondary)] text-[var(--muted)]">In CC Bill</span>
+            ` : `
+              <button onclick="${st === 'paid' ? `setExpenseStatus('${e.id}', 'proposed')` : `openPayModal('${e.id}')`}" class="text-xs px-2.5 py-1.5 rounded-lg font-medium border ${st === 'paid' ? 'bg-[var(--success)]/15 border-[var(--success)] text-[var(--success)]' : 'bg-[var(--secondary)] border-transparent'}">${st === 'paid' ? '✓ Paid' : 'Pay'}</button>
+              ${deferAllowed ? `<button onclick="setExpenseStatus('${e.id}', '${st === 'postponed' ? 'proposed' : 'postponed'}')" class="text-xs px-2 py-1.5 rounded-lg font-medium border ${st === 'postponed' ? 'bg-[var(--warning)]/15 border-[var(--warning)] text-[var(--warning)]' : 'bg-[var(--secondary)] border-transparent text-[var(--muted)]'}">${st === 'postponed' ? 'Moved' : 'Defer'}</button>` : ''}
+            `}
           </div>
         </div>
       `;
@@ -584,23 +585,27 @@
 
     function renderExpenses() {
       const m = ui.monthKey;
-      const types = ['All', 'EMI', 'Bill', 'Tax', 'Insurance', 'Subscription'];
+      const types = ['All', 'EMI', 'Bill', 'Tax', 'Insurance', 'Subscription', 'Other'];
       const filtered = appData.expenses.filter(e => {
         if (ui.hideZeroExpenses && getExpenseAmount(e, m) <= 0) return false;
         if (ui.expenseFilterType !== 'All' && e.type !== ui.expenseFilterType) return false;
         if (ui.expenseFilterStatus !== 'All' && getExpenseStatus(e, m) !== ui.expenseFilterStatus) return false;
         return true;
       });
-      const subTotal = filtered.reduce((s, e) => s + getExpenseEffectiveAmount(e, m), 0);
+      const subTotal = filtered.reduce((s, e) => s + getExpenseAmount(e, m), 0);
 
       return `
         <section class="space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-sm font-semibold">${formatMonthLabel(m)} Expenses</h2>
             <div class="flex items-center gap-1.5">
+              <button onclick="openQuickOtherModal()" class="text-xs px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] font-semibold">+ Other / Gift</button>
               <button onclick="toggleHideZero()" class="text-xs px-2 py-1 rounded-lg border ${ui.hideZeroExpenses ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-transparent' : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted)]'}">Hide ₹0</button>
-              <span class="text-xs font-bold tabular-nums px-2.5 py-1 rounded-lg bg-[var(--secondary)]">Total: ${fmt(subTotal)}</span>
             </div>
+          </div>
+          <div class="flex items-center justify-between text-xs text-[var(--muted)]">
+            <span>Showing ${filtered.length} items</span>
+            <span class="font-bold text-[var(--fg)] tabular-nums">Total: ${fmt(subTotal)}</span>
           </div>
           <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
             ${types.map(t => `<button onclick="setTypeFilter('${t}')" class="text-xs px-3 py-1.5 rounded-full whitespace-nowrap font-medium ${ui.expenseFilterType === t ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]'}">${t}</button>`).join('')}
@@ -620,28 +625,60 @@
       return `
         <section class="space-y-3">
           <div>
-            <h2 class="text-sm font-semibold">Credit Cards & Billing Cycles</h2>
-            <p class="text-xs text-[var(--muted)]">Bills span previous month to current month (includes attached EMIs)</p>
+            <h2 class="text-sm font-semibold">Credit Cards & Part Payments</h2>
+            <p class="text-xs text-[var(--muted)]">Bills always include posted EMIs + other card spends</p>
           </div>
           ${appData.creditCards.map(cc => {
-            const { effective, attachedSum, bill, info } = getCCEffectiveBill(cc, m);
-            const attached = appData.expenses.filter(e => e.ccId === cc.id && getExpenseAmount(e, info.cycleMonthKey) > 0);
+            const s = getCCSummary(cc, m);
             return `
               <div class="rounded-2xl p-3.5 bg-[var(--card)] border border-[var(--border)] space-y-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <h3 class="text-sm font-semibold">${cc.name}</h3>
-                    <p class="text-xs text-[var(--muted)]">Cycle: ${info.cycleLabel}</p>
-                    <p class="text-xs text-[var(--muted)]">Due: ${info.dueLabel}${bill.deductionDate ? ` · Paid ${formatShortDate(bill.deductionDate)}` : ''}</p>
+                    <p class="text-xs text-[var(--muted)]">Cycle: ${s.info.cycleLabel} · Due ${s.info.dueLabel}</p>
                   </div>
                   <div class="text-right">
-                    <p class="text-base font-bold tabular-nums ${bill.paid ? 'line-through text-[var(--muted)]' : ''}">${fmt(effective)}</p>
-                    ${bill.dueAmount > 0 && !bill.includesEmi && attachedSum > 0 ? `<p class="text-xs text-[var(--warning)]">Due ${fmt(bill.dueAmount)} + ${fmt(attachedSum)} EMI</p>` : ''}
-                    <button onclick="toggleCCPaid('${cc.id}')" class="text-xs font-medium ${bill.paid ? 'text-[var(--success)]' : 'text-[var(--primary)]'}">${bill.paid ? '✓ Marked Paid' : 'Mark Paid'}</button>
+                    <p class="text-xs text-[var(--muted)]">Bill: <span class="font-semibold text-[var(--fg)] tabular-nums">${fmt(s.totalDue)}</span></p>
+                    <p class="text-xs font-bold tabular-nums ${s.isFullyPaid ? 'text-[var(--success)]' : 'text-[var(--error)]'}">
+                      ${s.isFullyPaid ? '✓ Fully Paid' : `Pending: ${fmt(s.pendingAmount)}`}
+                    </p>
                   </div>
                 </div>
-                ${attached.length > 0 ? `<div class="pt-2 border-t border-[var(--border)] space-y-1"><p class="text-xs text-[var(--muted)]">Expected EMIs (${formatMonthLabel(info.cycleMonthKey)}: ${fmt(attachedSum)} · ${bill.includesEmi ? 'Covered in due' : 'Added on top of due'})</p>${attached.map(e => `<div class="flex justify-between text-xs"><span>${e.name}</span><span class="tabular-nums font-medium">${fmt(getExpenseEffectiveAmount(e, info.cycleMonthKey))}</span></div>`).join('')}</div>` : ''}
-                <button onclick="openQuickEdit('cc', '${cc.id}')" class="w-full py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Enter Current CC Due & EMI Coverage</button>
+
+                <div class="grid grid-cols-2 gap-2 text-xs p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
+                  <div>
+                    <span class="text-[var(--muted)]">Paid So Far</span>
+                    <p class="font-bold tabular-nums text-[var(--success)]">${fmt(s.paidAmount)}</p>
+                  </div>
+                  <div>
+                    <span class="text-[var(--muted)]">Pending to Pay</span>
+                    <p class="font-bold tabular-nums">${fmt(s.pendingAmount)}</p>
+                  </div>
+                </div>
+
+                ${s.attachedEmis.length > 0 ? `
+                  <div class="pt-2 border-t border-[var(--border)] space-y-1">
+                    <p class="text-xs text-[var(--muted)]">Posted EMIs (${formatMonthLabel(s.info.cycleMonthKey)}: ${fmt(s.attachedSum)} — included in bill)</p>
+                    ${s.attachedEmis.map(e => `<div class="flex justify-between text-xs"><span>${e.name}</span><span class="tabular-nums font-medium">${fmt(getExpenseAmount(e, s.info.cycleMonthKey))}</span></div>`).join('')}
+                  </div>
+                ` : ''}
+
+                ${s.bill.payments.length > 0 ? `
+                  <div class="pt-2 border-t border-[var(--border)] space-y-1">
+                    <p class="text-xs text-[var(--muted)]">Part Payments</p>
+                    ${s.bill.payments.map((p, idx) => `
+                      <div class="flex justify-between text-xs">
+                        <span>${formatShortDate(p.date)}</span>
+                        <span class="tabular-nums font-medium text-[var(--success)]">+${fmt(p.amount)}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+
+                <div class="grid grid-cols-2 gap-2">
+                  <button onclick="openCCPartPayModal('${cc.id}')" class="py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold">+ Add Part Pay</button>
+                  <button onclick="openQuickEdit('cc', '${cc.id}')" class="py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Enter / Edit Bill</button>
+                </div>
               </div>
             `;
           }).join('')}
@@ -671,7 +708,7 @@
             </div>
           </div>
           <div class="rounded-2xl p-3.5 bg-[var(--card)] border border-[var(--border)] space-y-2.5">
-            <h2 class="text-sm font-semibold">Savings Accounts</h2>
+            <h2 class="text-sm font-semibold">Savings Accounts (3)</h2>
             <div class="space-y-2">
               ${appData.savingsAccounts.map(acc => `
                 <div class="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg)] border ${acc.isPrimary ? 'border-[var(--primary)]' : 'border-[var(--border)]'}">
@@ -684,9 +721,7 @@
               `).join('')}
             </div>
           </div>
-          <button onclick="openSettingsModal()" class="w-full py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold">
-            Google Sheets Sync Settings
-          </button>
+          <button onclick="openSettingsModal()" class="w-full py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold">Google Sheets Sync Settings</button>
         </section>
       `;
     }
@@ -711,11 +746,10 @@
                 <p class="text-xs font-semibold truncate">${e.name}</p>
                 ${prog ? `<span class="text-xs px-1.5 py-0.5 rounded bg-[var(--primary)]/15 text-[var(--primary)] shrink-0">${prog.label}</span>` : ''}
               </div>
-              <p class="text-xs text-[var(--muted)] truncate">${e.type} · ${e.source} · ${fmt(getExpenseAmount(e, ui.monthKey))}${e.endMonth ? ` · Ends ${formatMonthLabel(e.endMonth)}` : ''}</p>
+              <p class="text-xs text-[var(--muted)] truncate">${e.type} (${e.frequency || 'monthly'}) · ${e.source} · ${fmt(getExpenseAmount(e, ui.monthKey))}</p>
             </div>
             <button onclick="openMasterForm('expense', '${e.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
-          </div>
-        `;
+          </div>`;
         }).join('');
       } else if (sub === 'cards') {
         listHtml = appData.creditCards.map(cc => `
@@ -750,7 +784,6 @@
       }
 
       const addTypeMap = { expenses: 'expense', cards: 'card', accounts: 'account', income: 'income' };
-
       return `
         <section class="space-y-3">
           <div class="flex items-center justify-between gap-2">
@@ -796,67 +829,18 @@
     window.setExpenseStatus = (id, status) => {
       const item = appData.expenses.find(e => e.id === id);
       if (!item) return;
+      if (status === 'postponed' && !canDeferExpense(item)) return;
       if (!item.status) item.status = {};
       if (!item.amounts) item.amounts = {};
       item.status[ui.monthKey] = status;
 
-      // If postponed, carry amount forward to next month automatically
       if (status === 'postponed') {
         const nextM = getNextMonthKey(ui.monthKey);
         const currentAmt = getExpenseAmount(item, ui.monthKey);
         const existingNext = getExpenseAmount(item, nextM);
-        if (item.amounts[nextM] === undefined) {
-          item.amounts[nextM] = existingNext + currentAmt;
-        }
+        item.amounts[nextM] = existingNext + currentAmt;
         item.status[nextM] = 'proposed';
       }
-      saveState();
-      render();
-    };
-
-    window.openPayModal = (id) => {
-      const e = appData.expenses.find(x => x.id === id);
-      if (!e) return;
-      const m = ui.monthKey;
-      const budget = getExpenseAmount(e, m);
-      const currentActual = getExpenseActual(e, m);
-      const currentDate = getExpenseDate(e, m) || todayISO();
-      const inputCls = 'w-full px-3 py-2 text-sm rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none tabular-nums';
-      showModal(`Record Payment: ${e.name}`, `
-        <p class="text-xs text-[var(--muted)]">Budgeted for ${formatMonthLabel(m)}: <strong>${fmt(budget)}</strong></p>
-        <div>
-          <label class="text-xs text-[var(--muted)]">Actual Deducted Amount (₹)</label>
-          <input id="p_actual" type="number" value="${currentActual !== null ? currentActual : budget}" class="${inputCls} mt-1" />
-        </div>
-        <div>
-          <label class="text-xs text-[var(--muted)]">Deduction Date</label>
-          <input id="p_date" type="date" value="${currentDate}" class="${inputCls} mt-1" />
-        </div>
-      `, () => {
-        if (!e.actuals) e.actuals = {};
-        if (!e.dates) e.dates = {};
-        if (!e.status) e.status = {};
-        e.actuals[m] = Math.max(0, Number(document.getElementById('p_actual').value) || 0);
-        e.dates[m] = document.getElementById('p_date').value || todayISO();
-        e.status[m] = 'paid';
-        saveState();
-      });
-    };
-
-    window.toggleCCPaid = (id) => {
-      const cc = appData.creditCards.find(c => c.id === id);
-      if (!cc) return;
-      if (!cc.monthlyBills) cc.monthlyBills = {};
-      const cur = getCCMonthlyBill(cc, ui.monthKey);
-      const nextPaid = !cur.paid;
-      cc.monthlyBills[ui.monthKey] = {
-        dueAmount: cur.dueAmount,
-        paid: nextPaid,
-        deductionDate: nextPaid ? (cur.deductionDate || todayISO()) : '',
-        includesEmi: cur.includesEmi
-      };
-      cc.dueAmount = cur.dueAmount;
-      cc.paid = nextPaid;
       saveState();
       render();
     };
@@ -874,40 +858,116 @@
       document.getElementById('modalBackdrop').classList.remove('hidden');
     }
 
+    window.openPayModal = (id) => {
+      const e = appData.expenses.find(x => x.id === id);
+      if (!e || e.ccId) return;
+      const m = ui.monthKey;
+      const budget = getExpenseAmount(e, m);
+      const currentActual = getExpenseActual(e, m);
+      const currentDate = getExpenseDate(e, m) || todayISO();
+      const inputCls = 'w-full px-3 py-2 text-sm rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none tabular-nums';
+      showModal(`Pay: ${e.name}`, `
+        <p class="text-xs text-[var(--muted)]">Budgeted for ${formatMonthLabel(m)}: <strong>${fmt(budget)}</strong></p>
+        <div>
+          <label class="text-xs text-[var(--muted)]">Actual Paid Amount (₹)</label>
+          <input id="p_actual" type="number" value="${currentActual !== null ? currentActual : budget}" class="${inputCls} mt-1" />
+        </div>
+        <div>
+          <label class="text-xs text-[var(--muted)]">Deduction Date</label>
+          <input id="p_date" type="date" value="${currentDate}" class="${inputCls} mt-1" />
+        </div>
+      `, () => {
+        if (!e.actuals) e.actuals = {};
+        if (!e.dates) e.dates = {};
+        if (!e.status) e.status = {};
+        e.actuals[m] = Math.max(0, Number(document.getElementById('p_actual').value) || 0);
+        e.dates[m] = document.getElementById('p_date').value || todayISO();
+        e.status[m] = 'paid';
+        saveState();
+      });
+    };
+
+    window.openCCPartPayModal = (id) => {
+      const cc = appData.creditCards.find(c => c.id === id);
+      if (!cc) return;
+      const s = getCCSummary(cc, ui.monthKey);
+      const inputCls = 'w-full px-3 py-2 text-sm rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none tabular-nums';
+      showModal(`Part Payment: ${cc.name}`, `
+        <div class="p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs space-y-1">
+          <div class="flex justify-between"><span class="text-[var(--muted)]">Total Bill (${formatMonthLabel(ui.monthKey)})</span><span class="font-semibold tabular-nums">${fmt(s.totalDue)}</span></div>
+          <div class="flex justify-between"><span class="text-[var(--muted)]">Paid So Far</span><span class="font-semibold text-[var(--success)] tabular-nums">${fmt(s.paidAmount)}</span></div>
+          <div class="flex justify-between"><span class="text-[var(--muted)]">Pending</span><span class="font-bold text-[var(--error)] tabular-nums">${fmt(s.pendingAmount)}</span></div>
+        </div>
+        <div>
+          <label class="text-xs text-[var(--muted)]">Part Payment Amount (₹)</label>
+          <input id="pp_amt" type="number" value="${s.pendingAmount}" class="${inputCls} mt-1" />
+        </div>
+        <div>
+          <label class="text-xs text-[var(--muted)]">Payment Date</label>
+          <input id="pp_date" type="date" value="${todayISO()}" class="${inputCls} mt-1" />
+        </div>
+      `, () => {
+        const payAmt = Math.max(0, Number(document.getElementById('pp_amt').value) || 0);
+        const payDate = document.getElementById('pp_date').value || todayISO();
+        if (payAmt <= 0) return;
+        if (!cc.monthlyBills) cc.monthlyBills = {};
+        const payments = [...s.bill.payments, { amount: payAmt, date: payDate }];
+        const newPaid = s.paidAmount + payAmt;
+        cc.monthlyBills[ui.monthKey] = {
+          dueAmount: s.bill.dueAmount > 0 ? s.bill.dueAmount : s.totalDue,
+          paidAmount: newPaid,
+          payments
+        };
+        saveState();
+      });
+    };
+
+    window.openQuickOtherModal = () => {
+      const inputCls = 'w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none';
+      const sources = [...appData.savingsAccounts.map(a => a.name), ...appData.creditCards.map(c => c.name)];
+      showModal(`Add Other Expense (${formatMonthLabel(ui.monthKey)})`, `
+        <input id="o_name" placeholder="e.g. Gift, Medical, Repair" class="${inputCls}" />
+        <select id="o_source" class="${inputCls}">
+          ${sources.map(s => `<option value="${s}">${s}</option>`).join('')}
+        </select>
+        <div>
+          <label class="text-xs text-[var(--muted)]">Amount (₹)</label>
+          <input id="o_amt" type="number" placeholder="0" class="${inputCls} tabular-nums mt-1" />
+        </div>
+      `, () => {
+        const name = document.getElementById('o_name').value.trim() || 'Other Expense';
+        const source = document.getElementById('o_source').value;
+        const amt = Math.max(0, Number(document.getElementById('o_amt').value) || 0);
+        const cc = appData.creditCards.find(c => c.name === source);
+        appData.expenses.push({
+          id: 'exp_' + Date.now(), name, type: 'Other', frequency: 'one-time', dueMonth: ui.monthKey,
+          source, ccId: cc ? cc.id : '', defaultAmount: amt, startMonth: '', emiTotal: 0, endMonth: '',
+          amounts: { [ui.monthKey]: amt }, actuals: {}, dates: {}, status: { [ui.monthKey]: 'proposed' }
+        });
+        saveState();
+      });
+    };
+
     window.openQuickEdit = (type, id) => {
       const inputCls = 'w-full px-3 py-2 text-sm rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none tabular-nums';
       if (type === 'cc') {
         const cc = appData.creditCards.find(c => c.id === id);
-        const { attachedSum, bill, info } = getCCEffectiveBill(cc, ui.monthKey);
-        showModal(`Enter ${cc.name} Due (${formatMonthLabel(ui.monthKey)})`, `
-          <p class="text-xs text-[var(--muted)]">Cycle: ${info.cycleLabel} · Due: ${info.dueLabel}</p>
+        const s = getCCSummary(cc, ui.monthKey);
+        showModal(`Update ${cc.name} Bill (${formatMonthLabel(ui.monthKey)})`, `
+          <p class="text-xs text-[var(--muted)]">Cycle: ${s.info.cycleLabel} · Due: ${s.info.dueLabel}. Includes posted EMIs (${fmt(s.attachedSum)}) + other card expenses.</p>
           <div>
-            <label class="text-xs text-[var(--muted)]">Current CC Due Amount (₹)</label>
-            <input id="f_amt" type="number" value="${bill.dueAmount}" class="${inputCls} mt-1" />
-          </div>
-          <div class="p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-1.5">
-            <p class="text-xs font-medium">Does this due already cover expected EMI (${fmt(attachedSum)})?</p>
-            <label class="flex items-center gap-2 text-xs">
-              <input type="radio" name="f_incl" value="yes" ${bill.includesEmi ? 'checked' : ''} />
-              <span>Yes — Expected EMI is included in this due</span>
-            </label>
-            <label class="flex items-center gap-2 text-xs">
-              <input type="radio" name="f_incl" value="no" ${!bill.includesEmi ? 'checked' : ''} />
-              <span>No — Add expected EMI (${fmt(attachedSum)}) separately</span>
-            </label>
+            <label class="text-xs text-[var(--muted)]">Total Bill / Due Amount (₹)</label>
+            <input id="f_amt" type="number" value="${s.bill.dueAmount > 0 ? s.bill.dueAmount : s.totalDue}" class="${inputCls} mt-1" />
           </div>
           <div>
-            <label class="text-xs text-[var(--muted)]">Deduction / Payment Date (optional)</label>
-            <input id="f_date" type="date" value="${bill.deductionDate || ''}" class="${inputCls} mt-1" />
+            <label class="text-xs text-[var(--muted)]">Paid So Far (₹)</label>
+            <input id="f_paid" type="number" value="${s.paidAmount}" class="${inputCls} mt-1" />
           </div>
         `, () => {
-          const amt = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
-          const dDate = document.getElementById('f_date').value || '';
-          const inclEl = document.querySelector('input[name="f_incl"]:checked');
-          const includesEmi = inclEl ? inclEl.value === 'yes' : true;
+          const dueAmount = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
+          const paidAmount = Math.max(0, Number(document.getElementById('f_paid').value) || 0);
           if (!cc.monthlyBills) cc.monthlyBills = {};
-          cc.monthlyBills[ui.monthKey] = { dueAmount: amt, paid: bill.paid, deductionDate: dDate, includesEmi };
-          cc.dueAmount = amt;
+          cc.monthlyBills[ui.monthKey] = { dueAmount, paidAmount, payments: s.bill.payments };
           saveState();
         });
       } else if (type === 'account') {
@@ -936,62 +996,75 @@
       const inputCls = 'w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none';
 
       if (kind === 'expense') {
-        const item = isNew ? { name: '', type: 'EMI', source: appData.savingsAccounts[0]?.name || 'Primary Savings', defaultAmount: 0, endMonth: '', emiCurrent: '', emiTotal: '', emiAnchorMonth: '' } : appData.expenses.find(e => e.id === id);
+        const item = isNew ? { name: '', type: 'EMI', frequency: 'monthly', dueMonth: '', source: appData.savingsAccounts[0]?.name || 'Primary Savings', defaultAmount: 0, startMonth: '', emiTotal: 0, endMonth: '' } : appData.expenses.find(e => e.id === id);
         const sources = [...appData.savingsAccounts.map(a => a.name), ...appData.creditCards.map(c => c.name)];
         const currentAmt = isNew ? 0 : getExpenseAmount(item, ui.monthKey);
         const prog = isNew ? null : getEmiProgress(item, ui.monthKey);
-        const curX = prog ? prog.num : (item.emiCurrent || '');
-        const curY = item.emiTotal || '';
+        const curX = prog && prog.num >= 1 ? prog.num : '';
+
         showModal(isNew ? 'Add Expense Master' : 'Edit Expense Master', `
           <input id="m_name" placeholder="Expense Name" value="${item.name}" class="${inputCls}" />
-          <select id="m_type" class="${inputCls}">
-            ${['EMI', 'Bill', 'Tax', 'Insurance', 'Subscription'].map(t => `<option value="${t}" ${item.type === t ? 'selected' : ''}>${t}</option>`).join('')}
-          </select>
+          <div class="grid grid-cols-2 gap-2">
+            <select id="m_type" class="${inputCls}">
+              ${['EMI', 'Bill', 'Tax', 'Insurance', 'Subscription', 'Other'].map(t => `<option value="${t}" ${item.type === t ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+            <select id="m_freq" class="${inputCls}">
+              <option value="monthly" ${(item.frequency || 'monthly') === 'monthly' ? 'selected' : ''}>Monthly</option>
+              <option value="annual" ${item.frequency === 'annual' ? 'selected' : ''}>Annual (1x/yr)</option>
+              <option value="one-time" ${item.frequency === 'one-time' ? 'selected' : ''}>One-Time</option>
+            </select>
+          </div>
           <select id="m_source" class="${inputCls}">
             ${sources.map(s => `<option value="${s}" ${item.source === s ? 'selected' : ''}>${s}</option>`).join('')}
           </select>
           <div>
-            <label class="text-xs text-[var(--muted)]">${formatMonthLabel(ui.monthKey)} Budgeted Amount (₹)</label>
-            <input id="m_amt" type="number" value="${currentAmt}" class="${inputCls} tabular-nums mt-1" />
+            <label class="text-xs text-[var(--muted)]">${formatMonthLabel(ui.monthKey)} / Default Budget (₹)</label>
+            <input id="m_amt" type="number" value="${currentAmt || item.defaultAmount || 0}" class="${inputCls} tabular-nums mt-1" />
           </div>
           <div class="p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-2">
-            <p class="text-xs font-medium">EMI Tenure (optional: x-th payment of y months)</p>
+            <p class="text-xs font-medium">EMI Tenure (Ongoing or Future)</p>
             <div class="grid grid-cols-2 gap-2">
               <div>
-                <label class="text-xs text-[var(--muted)]">Current # (x)</label>
-                <input id="m_emiX" type="number" min="1" placeholder="e.g. 5" value="${curX}" class="${inputCls} tabular-nums mt-1" />
+                <label class="text-xs text-[var(--muted)]">Start Month</label>
+                <input id="m_start" type="month" value="${item.startMonth || ''}" class="${inputCls} mt-1" />
               </div>
               <div>
                 <label class="text-xs text-[var(--muted)]">Total Months (y)</label>
-                <input id="m_emiY" type="number" min="1" placeholder="e.g. 6" value="${curY}" class="${inputCls} tabular-nums mt-1" />
+                <input id="m_emiY" type="number" min="0" placeholder="e.g. 6" value="${item.emiTotal || ''}" class="${inputCls} tabular-nums mt-1" />
               </div>
             </div>
             <div>
-              <label class="text-xs text-[var(--muted)]">Or End Month (optional)</label>
-              <input id="m_endMonth" type="month" value="${item.endMonth || ''}" class="${inputCls} mt-1" />
+              <label class="text-xs text-[var(--muted)]">Or Current Payment # (x) in ${formatMonthLabel(ui.monthKey)}</label>
+              <input id="m_emiX" type="number" min="1" placeholder="Auto-sets Start Month" value="${curX}" class="${inputCls} tabular-nums mt-1" />
             </div>
           </div>
         `, () => {
           const name = document.getElementById('m_name').value.trim() || 'Untitled Expense';
           const type = document.getElementById('m_type').value;
+          const frequency = document.getElementById('m_freq').value;
           const source = document.getElementById('m_source').value;
           const amt = Math.max(0, Number(document.getElementById('m_amt').value) || 0);
-          const emiX = Number(document.getElementById('m_emiX').value) || 0;
+          let startMonth = document.getElementById('m_start').value || '';
           const emiY = Number(document.getElementById('m_emiY').value) || 0;
-          const endMonth = document.getElementById('m_endMonth').value || '';
+          const emiX = Number(document.getElementById('m_emiX').value) || 0;
+          if (!startMonth && emiX > 0) {
+            startMonth = shiftMonthKey(ui.monthKey, -(emiX - 1));
+          }
+          const dueMonth = frequency === 'annual' ? ui.monthKey.split('-')[1] : (frequency === 'one-time' ? ui.monthKey : '');
           const cc = appData.creditCards.find(c => c.name === source);
+
           if (isNew) {
             appData.expenses.push({
-              id: 'exp_' + Date.now(), name, type, source, ccId: cc ? cc.id : '',
-              defaultAmount: amt, endMonth,
-              emiCurrent: emiX, emiTotal: emiY, emiAnchorMonth: (emiX && emiY) ? ui.monthKey : '',
-              amounts: { [ui.monthKey]: amt }, status: { [ui.monthKey]: 'proposed' }
+              id: 'exp_' + Date.now(), name, type, frequency, dueMonth, source, ccId: cc ? cc.id : '',
+              defaultAmount: amt, startMonth, emiTotal: emiY, endMonth: '',
+              amounts: { [ui.monthKey]: amt }, actuals: {}, dates: {}, status: { [ui.monthKey]: 'proposed' }
             });
           } else {
-            item.name = name; item.type = type; item.source = source; item.ccId = cc ? cc.id : '';
-            item.endMonth = endMonth;
-            item.emiCurrent = emiX; item.emiTotal = emiY;
-            item.emiAnchorMonth = (emiX && emiY) ? ui.monthKey : '';
+            item.name = name; item.type = type; item.frequency = frequency;
+            if (frequency === 'annual' && !item.dueMonth) item.dueMonth = dueMonth;
+            if (frequency === 'one-time' && !item.dueMonth) item.dueMonth = ui.monthKey;
+            item.source = source; item.ccId = cc ? cc.id : '';
+            item.defaultAmount = amt; item.startMonth = startMonth; item.emiTotal = emiY;
             if (!item.amounts) item.amounts = {};
             item.amounts[ui.monthKey] = amt;
           }
@@ -1001,7 +1074,7 @@
           saveState();
         });
       } else if (kind === 'card') {
-        const cc = isNew ? { name: '', billDay: 15, dueDay: 5, dueAmount: 0, paid: false } : appData.creditCards.find(c => c.id === id);
+        const cc = isNew ? { name: '', billDay: 15, dueDay: 5, monthlyBills: {} } : appData.creditCards.find(c => c.id === id);
         showModal(isNew ? 'Add Credit Card' : 'Edit Credit Card', `
           <input id="m_name" placeholder="Card Name" value="${cc.name}" class="${inputCls}" />
           <div class="grid grid-cols-2 gap-2">
@@ -1012,7 +1085,7 @@
           const name = document.getElementById('m_name').value.trim() || 'New Card';
           const billDay = Math.min(31, Math.max(1, Number(document.getElementById('m_bill').value) || 1));
           const dueDay = Math.min(31, Math.max(1, Number(document.getElementById('m_due').value) || 1));
-          if (isNew) appData.creditCards.push({ id: 'cc_' + Date.now(), name, billDay, dueDay, dueAmount: 0, paid: false });
+          if (isNew) appData.creditCards.push({ id: 'cc_' + Date.now(), name, billDay, dueDay, monthlyBills: {} });
           else { cc.name = name; cc.billDay = billDay; cc.dueDay = dueDay; }
           saveState();
         }, isNew ? null : () => {
@@ -1058,19 +1131,13 @@
     window.openSettingsModal = () => {
       const currentUrl = getGSheetUrl();
       showModal('Google Sheets DB Sync', `
-        <p class="text-xs text-[var(--muted)]">Paste your Google Apps Script Web App URL below. To avoid re-entering on new devices, set <code>DEFAULT_GSHEET_URL</code> in <code>index.html</code> or copy the bookmark link below.</p>
+        <p class="text-xs text-[var(--muted)]">Connected Apps Script Web App URL:</p>
         <input id="gs_url" placeholder="https://script.google.com/macros/s/.../exec" value="${currentUrl}" class="w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none" />
         <button onclick="pushSeedToSheet()" class="w-full py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Push Current Data to Sheet Now</button>
-        <button onclick="copyBookmarkLink()" class="w-full py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Copy Auto-Connect Bookmark Link</button>
       `, () => {
         const url = document.getElementById('gs_url').value.trim();
-        if (url) {
-          localStorage.setItem(GSHEET_URL_KEY, url);
-          pullFromGSheet(url);
-        } else {
-          localStorage.removeItem(GSHEET_URL_KEY);
-          setSyncBadge('Local Mode');
-        }
+        if (url) { localStorage.setItem(GSHEET_URL_KEY, url); pullFromGSheet(url); }
+        else { localStorage.removeItem(GSHEET_URL_KEY); setSyncBadge('Local Mode'); }
       });
     };
 
@@ -1083,24 +1150,11 @@
       document.getElementById('modalBackdrop').classList.add('hidden');
     };
 
-    window.copyBookmarkLink = async () => {
-      const url = document.getElementById('gs_url').value.trim();
-      if (!url) return alert('Please paste your Web App URL first.');
-      const shareUrl = `${window.location.origin}${window.location.pathname}?api=${encodeURIComponent(url)}`;
-      try {
-        await navigator.clipboard.writeText(shareUrl);
-        alert('Auto-connect link copied! Bookmark it on your phone.');
-      } catch (e) {
-        prompt('Copy this auto-connect link:', shareUrl);
-      }
-    };
-
     window.toggleTheme = () => {
       const isDark = document.documentElement.classList.toggle('dark');
       localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
     };
 
-    // Init
     if (localStorage.getItem(THEME_KEY) === 'dark' || (!localStorage.getItem(THEME_KEY) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
       document.documentElement.classList.add('dark');
     }
