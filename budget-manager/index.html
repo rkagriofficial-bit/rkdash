@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Budget Manager</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --fg: #0f172a;
+      --muted: #64748b;
+      --secondary: #f1f5f9;
+      --primary: #2563eb;
+      --primary-fg: #ffffff;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+    }
+    .dark {
+      --bg: #0b1120;
+      --card: #111827;
+      --border: #1f2937;
+      --fg: #f8fafc;
+      --muted: #94a3b8;
+      --secondary: #1e293b;
+      --primary: #3b82f6;
+      --primary-fg: #ffffff;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --error: #ef4444;
+    }
+    body {
+      background-color: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- App Shell -->
+  <div class="w-full max-w-md mx-auto flex-1 flex flex-col min-w-0 bg-[var(--bg)] sm:border-x sm:border-[var(--border)]">
+    <!-- Top Bar -->
+    <header class="sticky top-0 z-30 px-4 py-3 bg-[var(--card)] border-b border-[var(--border)] flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 class="font-bold text-sm truncate">Budget Manager</h1>
+          <button onclick="openSettingsModal()" id="syncBadge" class="text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--muted)] truncate">
+            Local Mode
+          </button>
+        </div>
+        <p id="salaryInfoText" class="text-xs text-[var(--muted)] truncate">Salary: 3rd working day</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <select id="monthSelect" class="text-xs font-medium bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)] rounded-lg px-2 py-1.5 outline-none"></select>
+        <button onclick="toggleTheme()" class="p-1.5 rounded-lg bg-[var(--secondary)] text-[var(--muted)]" title="Toggle theme">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main id="appContent" class="flex-1 p-3.5 pb-24 space-y-3.5 overflow-y-auto"></main>
+
+    <!-- Bottom Navigation -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 grid grid-cols-5 bg-[var(--card)] border-t border-[var(--border)] text-xs">
+      <button data-tab="home" class="nav-btn py-2.5 px-1 flex flex-col items-center gap-1 font-medium">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+        <span>Home</span>
+      </button>
+      <button data-tab="expenses" class="nav-btn py-2.5 px-1 flex flex-col items-center gap-1 font-medium">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/></svg>
+        <span>Expenses</span>
+      </button>
+      <button data-tab="cards" class="nav-btn py-2.5 px-1 flex flex-col items-center gap-1 font-medium">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
+        <span>Cards</span>
+      </button>
+      <button data-tab="accounts" class="nav-btn py-2.5 px-1 flex flex-col items-center gap-1 font-medium">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <span>Income</span>
+      </button>
+      <button data-tab="master" class="nav-btn py-2.5 px-1 flex flex-col items-center gap-1 font-medium">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        <span>Master</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal -->
+  <div id="modalBackdrop" class="hidden fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-3 z-50">
+    <div class="w-full max-w-sm bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-xl max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="modalTitle" class="text-sm font-semibold">Edit</h3>
+        <button id="modalClose" class="text-xs text-[var(--muted)] px-2 py-1 rounded hover:bg-[var(--secondary)]">Close</button>
+      </div>
+      <div id="modalBody" class="space-y-2.5"></div>
+      <div class="flex gap-2 pt-1">
+        <button id="modalDelete" class="hidden px-3 py-2 rounded-xl bg-[var(--error)]/15 text-[var(--error)] text-xs font-semibold">Delete</button>
+        <button id="modalSave" class="flex-1 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'budget_manager_data_v1';
+    const GSHEET_URL_KEY = 'budget_manager_gsheet_url';
+    const THEME_KEY = 'budget_manager_theme';
+
+    // Default seed data matching user's spreadsheet
+    const DEFAULT_DATA = {
+      incomes: [
+        { id: 'inc1', name: 'Monthly Salary', amount: 52000 },
+        { id: 'inc2', name: 'Allowance 1', amount: 3500 },
+        { id: 'inc3', name: 'Allowance 2', amount: 1500 }
+      ],
+      savingsAccounts: [
+        { id: 'sa1', name: 'Primary Savings', balance: 28400, isPrimary: true },
+        { id: 'sa2', name: 'Savings Account 2', balance: 12000, isPrimary: false },
+        { id: 'sa3', name: 'Savings Account 3', balance: 6500, isPrimary: false }
+      ],
+      creditCards: [
+        { id: 'cc1', name: 'SBI Card', billDay: 12, dueDay: 2, dueAmount: 8400, paid: false },
+        { id: 'cc2', name: 'RBL Card', billDay: 18, dueDay: 7, dueAmount: 4200, paid: false },
+        { id: 'cc3', name: 'Kiwi RuPay', billDay: 5, dueDay: 25, dueAmount: 3100, paid: true }
+      ],
+      expenses: [
+        { id: '1', name: 'Personal Loan EMI', type: 'EMI', source: 'Primary Savings', ccId: '', defaultAmount: 10999, amounts: {}, status: {} },
+        { id: '2', name: 'Solar EMI', type: 'EMI', source: 'Primary Savings', ccId: '', defaultAmount: 3750, amounts: {}, status: {} },
+        { id: '3', name: 'Car Loan EMI', type: 'EMI', source: 'Savings Account 2', ccId: '', defaultAmount: 13000, amounts: {}, status: {} },
+        { id: '4', name: 'CC Personal Loan EMI', type: 'EMI', source: 'SBI Card', ccId: 'cc1', defaultAmount: 5375, amounts: {}, status: {} },
+        { id: '5', name: 'SBI Convert EMI', type: 'EMI', source: 'SBI Card', ccId: 'cc1', defaultAmount: 0, amounts: {}, status: {} },
+        { id: '6', name: 'RBL EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: {}, status: {} },
+        { id: '7', name: 'Mobile EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 2300, amounts: {}, status: {} },
+        { id: '8', name: 'Kiwi EMI', type: 'EMI', source: 'Kiwi RuPay', ccId: 'cc3', defaultAmount: 2566, amounts: {}, status: {} },
+        { id: '9', name: 'Postpaid', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 1945, amounts: {}, status: {} },
+        { id: '10', name: 'KSEB', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 285, amounts: {}, status: {} },
+        { id: '11', name: 'Broadband', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 599, amounts: {}, status: {} },
+        { id: '12', name: 'Professional Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: {}, status: {} },
+        { id: '13', name: 'Land Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: {}, status: {} },
+        { id: '29', name: 'Microsoft Office 365', type: 'Subscription', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: {}, status: {} }
+      ]
+    };
+
+    // --- Month Helpers ---
+    function getMonthKey(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      return `${y}-${m}`;
+    }
+    function formatMonthLabel(key) {
+      const [y, m] = key.split('-').map(Number);
+      return new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'short', year: 'numeric' });
+    }
+    function getNextMonthKey(key) {
+      const [y, m] = key.split('-').map(Number);
+      return getMonthKey(new Date(y, m, 1));
+    }
+    function buildMonthOptions() {
+      const now = new Date();
+      const keys = [];
+      for (let i = -1; i <= 5; i++) {
+        keys.push(getMonthKey(new Date(now.getFullYear(), now.getMonth() + i, 1)));
+      }
+      return keys;
+    }
+
+    // --- 3rd Working Day Salary Calculator (Mon-Fri) ---
+    function getThirdWorkingDay(year, monthIndex) {
+      let count = 0;
+      for (let d = 1; d <= 10; d++) {
+        const dt = new Date(year, monthIndex, d);
+        const day = dt.getDay();
+        if (day !== 0 && day !== 6) {
+          count++;
+          if (count === 3) return dt;
+        }
+      }
+      return new Date(year, monthIndex, 3);
+    }
+
+    function getSalaryCountdown() {
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      let salDate = getThirdWorkingDay(today.getFullYear(), today.getMonth());
+      if (today >= salDate) {
+        salDate = getThirdWorkingDay(today.getFullYear(), today.getMonth() + 1);
+      }
+      const diffDays = Math.max(1, Math.ceil((salDate - today) / (1000 * 60 * 60 * 24)));
+      const label = salDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      return { daysUntilSalary: diffDays, nextSalaryLabel: label };
+    }
+
+    // --- App State ---
+    const ui = {
+      activeTab: 'home',
+      masterSubTab: 'expenses',
+      monthKey: getMonthKey(new Date()),
+      expenseFilterType: 'All',
+      expenseFilterStatus: 'All',
+      syncStatus: 'Local Mode'
+    };
+
+    let appData = loadLocalData();
+    let syncTimer = null;
+
+    function loadLocalData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(DEFAULT_DATA));
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+      const url = localStorage.getItem(GSHEET_URL_KEY);
+      if (url) {
+        setSyncBadge('Syncing...');
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(() => pushToGSheet(url), 800);
+      }
+    }
+
+    function setSyncBadge(text) {
+      ui.syncStatus = text;
+      const el = document.getElementById('syncBadge');
+      if (el) el.textContent = text;
+    }
+
+    async function pullFromGSheet(url) {
+      setSyncBadge('Loading...');
+      try {
+        const res = await fetch(url);
+        const json = await res.json();
+        if (json.ok && json.data) {
+          if ((json.data.expenses || []).length > 0 || (json.data.incomes || []).length > 0) {
+            appData = json.data;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+          }
+          setSyncBadge('Synced');
+          render();
+        } else {
+          setSyncBadge('Sync Error');
+        }
+      } catch (err) {
+        setSyncBadge('Offline');
+      }
+    }
+
+    async function pushToGSheet(url) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'syncAll', data: appData })
+        });
+        const json = await res.json();
+        setSyncBadge(json.ok ? 'Synced' : 'Sync Error');
+      } catch (err) {
+        setSyncBadge('Sync Error');
+      }
+    }
+
+    const fmt = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+
+    function getExpenseAmount(e, mKey) {
+      if (e.amounts && e.amounts[mKey] !== undefined) return Number(e.amounts[mKey]) || 0;
+      return Number(e.defaultAmount) || 0;
+    }
+
+    function getExpenseStatus(e, mKey) {
+      return (e.status && e.status[mKey]) ? e.status[mKey] : 'proposed';
+    }
+
+    function computeMetrics() {
+      const m = ui.monthKey;
+      const totalIncome = appData.incomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+      const primaryAcc = appData.savingsAccounts.find(a => a.isPrimary) || appData.savingsAccounts[0] || { balance: 0, name: 'Primary' };
+      const totalSavings = appData.savingsAccounts.reduce((s, a) => s + (Number(a.balance) || 0), 0);
+
+      // Direct-bank expenses (not attached to a CC)
+      let directActiveTotal = 0;
+      let directUnpaid = 0;
+      appData.expenses.forEach(e => {
+        const amt = getExpenseAmount(e, m);
+        if (amt <= 0) return;
+        const st = getExpenseStatus(e, m);
+        if (!e.ccId && st !== 'postponed') {
+          directActiveTotal += amt;
+          if (st === 'proposed') directUnpaid += amt;
+        }
+      });
+
+      // Credit Card obligations (CC dueAmount ALREADY includes attached EMIs!)
+      // If dueAmount > 0, use dueAmount. If dueAmount === 0 and not paid, fallback to sum of active proposed attached EMIs.
+      let totalCCOutflow = 0;
+      let unpaidCCBills = 0;
+      appData.creditCards.forEach(cc => {
+        const attachedSum = appData.expenses
+          .filter(e => e.ccId === cc.id && getExpenseStatus(e, m) !== 'postponed')
+          .reduce((s, e) => s + getExpenseAmount(e, m), 0);
+        const effectiveBill = cc.dueAmount > 0 ? cc.dueAmount : attachedSum;
+        totalCCOutflow += effectiveBill;
+        if (!cc.paid) unpaidCCBills += effectiveBill;
+      });
+
+      const { daysUntilSalary, nextSalaryLabel } = getSalaryCountdown();
+      const availableDaily = primaryAcc.balance - directUnpaid - unpaidCCBills;
+      const dailyPerDay = availableDaily / Math.max(1, daysUntilSalary);
+      const totalMonthlyOutflow = directActiveTotal + totalCCOutflow;
+      const salaryDayDiff = totalIncome - totalMonthlyOutflow;
+
+      return {
+        totalIncome, primaryAcc, totalSavings, directUnpaid, unpaidCCBills,
+        availableDaily, dailyPerDay, daysUntilSalary, nextSalaryLabel,
+        totalMonthlyOutflow, salaryDayDiff
+      };
+    }
+
+    function renderHome() {
+      const kpi = computeMetrics();
+      const isShort = kpi.salaryDayDiff < 0;
+      const isDailyNeg = kpi.availableDaily < 0;
+      const pending = appData.expenses
+        .filter(e => !e.ccId && getExpenseAmount(e, ui.monthKey) > 0 && getExpenseStatus(e, ui.monthKey) === 'proposed')
+        .slice(0, 5);
+
+      return `
+        <section class="rounded-2xl p-4 bg-[var(--card)] border border-[var(--border)] space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <p class="text-xs text-[var(--muted)]">Available for Daily Expenses</p>
+              <p class="text-2xl font-bold tabular-nums mt-0.5 ${isDailyNeg ? 'text-[var(--error)]' : ''}">${fmt(kpi.availableDaily)}</p>
+              <p class="text-xs text-[var(--muted)] mt-0.5">
+                ${isDailyNeg ? 'Overcommitted from Primary' : `${fmt(kpi.dailyPerDay)} / day · ${kpi.daysUntilSalary}d left (Next: ${kpi.nextSalaryLabel})`}
+              </p>
+            </div>
+            <span class="text-xs px-2.5 py-1 rounded-full font-medium bg-[var(--secondary)]">${kpi.daysUntilSalary}d</span>
+          </div>
+
+          <div class="rounded-xl p-3 border ${isShort ? 'border-[var(--error)]/40 bg-[var(--error)]/10' : 'border-[var(--success)]/40 bg-[var(--success)]/10'} flex items-center justify-between gap-2">
+            <div>
+              <p class="text-xs font-semibold ${isShort ? 'text-[var(--error)]' : 'text-[var(--success)]'}">
+                ${isShort ? 'Salary Day Shortfall' : 'Salary Day Surplus'}
+              </p>
+              <p class="text-xs text-[var(--muted)]">Income ${fmt(kpi.totalIncome)} vs Outflow ${fmt(kpi.totalMonthlyOutflow)}</p>
+            </div>
+            <p class="text-base font-bold tabular-nums ${isShort ? 'text-[var(--error)]' : 'text-[var(--success)]'}">
+              ${isShort ? '-' : '+'}${fmt(Math.abs(kpi.salaryDayDiff))}
+            </p>
+          </div>
+        </section>
+
+        <section class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Savings Accounts (${appData.savingsAccounts.length})</h2>
+            <span class="text-xs text-[var(--muted)] tabular-nums">Total: ${fmt(kpi.totalSavings)}</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            ${appData.savingsAccounts.map(acc => `
+              <button onclick="openQuickEdit('account', '${acc.id}')" class="text-left p-2.5 rounded-xl bg-[var(--card)] border ${acc.isPrimary ? 'border-[var(--primary)]' : 'border-[var(--border)]'} space-y-1 min-w-0">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-xs font-medium truncate">${acc.name.split(' ')[0]}</span>
+                  ${acc.isPrimary ? '<span class="w-2 h-2 rounded-full bg-[var(--primary)] shrink-0"></span>' : ''}
+                </div>
+                <p class="text-xs font-bold tabular-nums truncate">${fmt(acc.balance)}</p>
+                <p class="text-xs text-[var(--muted)] truncate">${acc.isPrimary ? 'Primary' : 'Savings'}</p>
+              </button>
+            `).join('')}
+          </div>
+        </section>
+
+        <section class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Credit Cards (Includes EMI)</h2>
+            <button onclick="switchTab('cards')" class="text-xs text-[var(--primary)] font-medium">Manage →</button>
+          </div>
+          <div class="space-y-2">
+            ${appData.creditCards.map(cc => `
+              <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold truncate">${cc.name}</span>
+                    <span class="text-xs px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted)]">Bill ${cc.billDay}th</span>
+                  </div>
+                  <p class="text-xs text-[var(--muted)]">Due ${cc.dueDay}th · ${cc.paid ? 'Paid' : 'Pending'}</p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <span class="text-xs font-bold tabular-nums ${cc.paid ? 'line-through text-[var(--muted)]' : ''}">${fmt(cc.dueAmount)}</span>
+                  <button onclick="openQuickEdit('cc', '${cc.id}')" class="text-xs px-2.5 py-1 rounded-lg bg-[var(--secondary)] font-medium">Edit</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+
+        <section class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Pending Direct-Bank Items</h2>
+            <button onclick="switchTab('expenses')" class="text-xs text-[var(--primary)] font-medium">Full sheet →</button>
+          </div>
+          ${pending.length === 0 ? `<div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] text-center text-xs text-[var(--muted)]">All direct-bank items for ${formatMonthLabel(ui.monthKey)} are settled!</div>` : `<div class="space-y-2">${pending.map(e => renderExpenseRow(e)).join('')}</div>`}
+        </section>
+      `;
+    }
+
+    function renderExpenseRow(e) {
+      const m = ui.monthKey;
+      const amt = getExpenseAmount(e, m);
+      const st = getExpenseStatus(e, m);
+      return `
+        <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs font-semibold truncate ${st === 'paid' ? 'line-through text-[var(--muted)]' : ''}">${e.name}</span>
+              <span class="text-xs px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted)] shrink-0">${e.type}</span>
+            </div>
+            <p class="text-xs text-[var(--muted)] truncate mt-0.5">${e.source}${e.ccId ? ' (in CC bill)' : ''} · <span class="font-semibold text-[var(--fg)] tabular-nums">${fmt(amt)}</span></p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="setExpenseStatus('${e.id}', '${st === 'paid' ? 'proposed' : 'paid'}')" class="text-xs px-2.5 py-1.5 rounded-lg font-medium border ${st === 'paid' ? 'bg-[var(--success)]/15 border-[var(--success)] text-[var(--success)]' : 'bg-[var(--secondary)] border-transparent'}">${st === 'paid' ? '✓ Paid' : 'Pay'}</button>
+            <button onclick="setExpenseStatus('${e.id}', '${st === 'postponed' ? 'proposed' : 'postponed'}')" class="text-xs px-2 py-1.5 rounded-lg font-medium border ${st === 'postponed' ? 'bg-[var(--warning)]/15 border-[var(--warning)] text-[var(--warning)]' : 'bg-[var(--secondary)] border-transparent text-[var(--muted)]'}">${st === 'postponed' ? 'Moved' : 'Defer'}</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderExpenses() {
+      const m = ui.monthKey;
+      const types = ['All', 'EMI', 'Bill', 'Tax', 'Insurance', 'Subscription'];
+      const filtered = appData.expenses.filter(e => {
+        if (getExpenseAmount(e, m) <= 0) return false;
+        if (ui.expenseFilterType !== 'All' && e.type !== ui.expenseFilterType) return false;
+        if (ui.expenseFilterStatus !== 'All' && getExpenseStatus(e, m) !== ui.expenseFilterStatus) return false;
+        return true;
+      });
+      const subTotal = filtered.reduce((s, e) => s + getExpenseAmount(e, m), 0);
+
+      return `
+        <section class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold">${formatMonthLabel(m)} Expenses</h2>
+            <span class="text-xs font-bold tabular-nums px-2.5 py-1 rounded-lg bg-[var(--secondary)]">Total: ${fmt(subTotal)}</span>
+          </div>
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            ${types.map(t => `<button onclick="setTypeFilter('${t}')" class="text-xs px-3 py-1.5 rounded-full whitespace-nowrap font-medium ${ui.expenseFilterType === t ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]'}">${t}</button>`).join('')}
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 text-xs">
+            ${['All', 'proposed', 'paid', 'postponed'].map(st => `<button onclick="setStatusFilter('${st}')" class="py-1.5 rounded-lg capitalize font-medium ${ui.expenseFilterStatus === st ? 'bg-[var(--secondary)] border border-[var(--primary)]' : 'bg-[var(--card)] text-[var(--muted)] border border-[var(--border)]'}">${st}</button>`).join('')}
+          </div>
+          <div class="space-y-2">
+            ${filtered.length === 0 ? `<div class="p-6 rounded-xl bg-[var(--card)] border border-[var(--border)] text-center text-xs text-[var(--muted)]">No expenses match this filter.</div>` : filtered.map(e => renderExpenseRow(e)).join('')}
+          </div>
+        </section>
+      `;
+    }
+
+    function renderCards() {
+      const m = ui.monthKey;
+      return `
+        <section class="space-y-3">
+          <div>
+            <h2 class="text-sm font-semibold">Credit Cards & Attached EMIs</h2>
+            <p class="text-xs text-[var(--muted)]">Due amount includes attached EMIs (no double-counting)</p>
+          </div>
+          ${appData.creditCards.map(cc => {
+            const attached = appData.expenses.filter(e => e.ccId === cc.id && getExpenseAmount(e, m) > 0);
+            const emiSum = attached.reduce((s, e) => s + getExpenseAmount(e, m), 0);
+            return `
+              <div class="rounded-2xl p-3.5 bg-[var(--card)] border border-[var(--border)] space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 class="text-sm font-semibold">${cc.name}</h3>
+                    <p class="text-xs text-[var(--muted)]">Bills on ${cc.billDay}th · Due on ${cc.dueDay}th</p>
+                  </div>
+                  <div class="text-right">
+                    <p class="text-base font-bold tabular-nums ${cc.paid ? 'line-through text-[var(--muted)]' : ''}">${fmt(cc.dueAmount)}</p>
+                    <button onclick="toggleCCPaid('${cc.id}')" class="text-xs font-medium ${cc.paid ? 'text-[var(--success)]' : 'text-[var(--primary)]'}">${cc.paid ? '✓ Marked Paid' : 'Mark Paid'}</button>
+                  </div>
+                </div>
+                ${attached.length > 0 ? `<div class="pt-2 border-t border-[var(--border)] space-y-1"><p class="text-xs text-[var(--muted)]">Included EMIs (${fmt(emiSum)})</p>${attached.map(e => `<div class="flex justify-between text-xs"><span>${e.name}</span><span class="tabular-nums font-medium">${fmt(getExpenseAmount(e, m))}</span></div>`).join('')}</div>` : ''}
+                <button onclick="openQuickEdit('cc', '${cc.id}')" class="w-full py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Enter Bill / Update Due Amount</button>
+              </div>
+            `;
+          }).join('')}
+        </section>
+      `;
+    }
+
+    function renderAccounts() {
+      const totalInc = appData.incomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+      return `
+        <section class="space-y-3.5">
+          <div class="rounded-2xl p-3.5 bg-[var(--card)] border border-[var(--border)] space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold">Salary & Allowances</h2>
+              <span class="text-xs font-bold tabular-nums text-[var(--success)]">${fmt(totalInc)}</span>
+            </div>
+            <div class="space-y-2">
+              ${appData.incomes.map(inc => `
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
+                  <span class="text-xs font-medium">${inc.name}</span>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold tabular-nums">${fmt(inc.amount)}</span>
+                    <button onclick="openQuickEdit('income', '${inc.id}')" class="text-xs px-2 py-1 rounded bg-[var(--secondary)]">Edit</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <div class="rounded-2xl p-3.5 bg-[var(--card)] border border-[var(--border)] space-y-2.5">
+            <h2 class="text-sm font-semibold">Savings Accounts</h2>
+            <div class="space-y-2">
+              ${appData.savingsAccounts.map(acc => `
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg)] border ${acc.isPrimary ? 'border-[var(--primary)]' : 'border-[var(--border)]'}">
+                  <div><span class="text-xs font-medium">${acc.name}</span>${acc.isPrimary ? '<span class="ml-1.5 text-xs px-1.5 py-0.5 rounded bg-[var(--primary)]/15 text-[var(--primary)]">Primary</span>' : ''}</div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold tabular-nums">${fmt(acc.balance)}</span>
+                    <button onclick="openQuickEdit('account', '${acc.id}')" class="text-xs px-2 py-1 rounded bg-[var(--secondary)]">Edit</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <button onclick="openSettingsModal()" class="w-full py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold">
+            Google Sheets Sync Settings
+          </button>
+        </section>
+      `;
+    }
+
+    function renderMaster() {
+      const sub = ui.masterSubTab;
+      const tabs = [
+        { id: 'expenses', label: `Expenses (${appData.expenses.length})` },
+        { id: 'cards', label: `Cards (${appData.creditCards.length})` },
+        { id: 'accounts', label: `Accounts (${appData.savingsAccounts.length})` },
+        { id: 'income', label: `Income (${appData.incomes.length})` }
+      ];
+
+      let listHtml = '';
+      if (sub === 'expenses') {
+        listHtml = appData.expenses.map(e => `
+          <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold truncate">${e.name}</p>
+              <p class="text-xs text-[var(--muted)] truncate">${e.type} · ${e.source} · ${fmt(getExpenseAmount(e, ui.monthKey))}</p>
+            </div>
+            <button onclick="openMasterForm('expense', '${e.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
+          </div>
+        `).join('');
+      } else if (sub === 'cards') {
+        listHtml = appData.creditCards.map(cc => `
+          <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold truncate">${cc.name}</p>
+              <p class="text-xs text-[var(--muted)]">Bill Day: ${cc.billDay}th · Due Day: ${cc.dueDay}th</p>
+            </div>
+            <button onclick="openMasterForm('card', '${cc.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
+          </div>
+        `).join('');
+      } else if (sub === 'accounts') {
+        listHtml = appData.savingsAccounts.map(acc => `
+          <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold truncate">${acc.name} ${acc.isPrimary ? '★' : ''}</p>
+              <p class="text-xs text-[var(--muted)]">${acc.isPrimary ? 'Primary Account' : 'Secondary'} · ${fmt(acc.balance)}</p>
+            </div>
+            <button onclick="openMasterForm('account', '${acc.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
+          </div>
+        `).join('');
+      } else {
+        listHtml = appData.incomes.map(inc => `
+          <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold truncate">${inc.name}</p>
+              <p class="text-xs text-[var(--muted)] tabular-nums">${fmt(inc.amount)} / month</p>
+            </div>
+            <button onclick="openMasterForm('income', '${inc.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
+          </div>
+        `).join('');
+      }
+
+      const addTypeMap = { expenses: 'expense', cards: 'card', accounts: 'account', income: 'income' };
+
+      return `
+        <section class="space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">Master Data Management</h2>
+              <p class="text-xs text-[var(--muted)]">Add, edit, or delete master records</p>
+            </div>
+            <button onclick="openMasterForm('${addTypeMap[sub]}', null)" class="text-xs px-3 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] font-semibold shrink-0">+ Add</button>
+          </div>
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            ${tabs.map(t => `<button onclick="setMasterSubTab('${t.id}')" class="text-xs px-3 py-1.5 rounded-full whitespace-nowrap font-medium ${sub === t.id ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]'}">${t.label}</button>`).join('')}
+          </div>
+          <div class="space-y-2">${listHtml}</div>
+        </section>
+      `;
+    }
+
+    function render() {
+      const kpi = getSalaryCountdown();
+      document.getElementById('salaryInfoText').textContent = `Next Salary: ${kpi.nextSalaryLabel} (3rd working day)`;
+
+      const container = document.getElementById('appContent');
+      if (ui.activeTab === 'home') container.innerHTML = renderHome();
+      else if (ui.activeTab === 'expenses') container.innerHTML = renderExpenses();
+      else if (ui.activeTab === 'cards') container.innerHTML = renderCards();
+      else if (ui.activeTab === 'accounts') container.innerHTML = renderAccounts();
+      else if (ui.activeTab === 'master') container.innerHTML = renderMaster();
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === ui.activeTab;
+        btn.classList.toggle('text-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--muted)]', !active);
+      });
+    }
+
+    // --- Actions ---
+    window.switchTab = (tab) => { ui.activeTab = tab; render(); };
+    window.setMasterSubTab = (sub) => { ui.masterSubTab = sub; render(); };
+    window.setTypeFilter = (t) => { ui.expenseFilterType = t; render(); };
+    window.setStatusFilter = (s) => { ui.expenseFilterStatus = s; render(); };
+
+    window.setExpenseStatus = (id, status) => {
+      const item = appData.expenses.find(e => e.id === id);
+      if (!item) return;
+      if (!item.status) item.status = {};
+      if (!item.amounts) item.amounts = {};
+      item.status[ui.monthKey] = status;
+
+      // If postponed, carry amount forward to next month automatically
+      if (status === 'postponed') {
+        const nextM = getNextMonthKey(ui.monthKey);
+        const currentAmt = getExpenseAmount(item, ui.monthKey);
+        const existingNext = getExpenseAmount(item, nextM);
+        if (item.amounts[nextM] === undefined) {
+          item.amounts[nextM] = existingNext + currentAmt;
+        }
+        item.status[nextM] = 'proposed';
+      }
+      saveState();
+      render();
+    };
+
+    window.toggleCCPaid = (id) => {
+      const cc = appData.creditCards.find(c => c.id === id);
+      if (cc) cc.paid = !cc.paid;
+      saveState();
+      render();
+    };
+
+    let activeModalSave = null;
+    let activeModalDelete = null;
+
+    function showModal(title, bodyHtml, onSave, onDelete = null) {
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalBody').innerHTML = bodyHtml;
+      const delBtn = document.getElementById('modalDelete');
+      if (onDelete) { delBtn.classList.remove('hidden'); activeModalDelete = onDelete; }
+      else { delBtn.classList.add('hidden'); activeModalDelete = null; }
+      activeModalSave = onSave;
+      document.getElementById('modalBackdrop').classList.remove('hidden');
+    }
+
+    window.openQuickEdit = (type, id) => {
+      const inputCls = 'w-full px-3 py-2 text-sm rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none tabular-nums';
+      if (type === 'cc') {
+        const cc = appData.creditCards.find(c => c.id === id);
+        showModal(`Update ${cc.name} Due`, `
+          <p class="text-xs text-[var(--muted)]">Bill Day: ${cc.billDay}th · Due Day: ${cc.dueDay}th (includes attached EMIs)</p>
+          <input id="f_amt" type="number" value="${cc.dueAmount}" class="${inputCls}" />
+        `, () => {
+          cc.dueAmount = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
+          cc.paid = cc.dueAmount === 0;
+          saveState();
+        });
+      } else if (type === 'account') {
+        const acc = appData.savingsAccounts.find(a => a.id === id);
+        showModal(`Update ${acc.name}`, `
+          <p class="text-xs text-[var(--muted)]">Current Balance (₹)</p>
+          <input id="f_amt" type="number" value="${acc.balance}" class="${inputCls}" />
+        `, () => {
+          acc.balance = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
+          saveState();
+        });
+      } else if (type === 'income') {
+        const inc = appData.incomes.find(i => i.id === id);
+        showModal(`Update ${inc.name}`, `
+          <p class="text-xs text-[var(--muted)]">Monthly Amount (₹)</p>
+          <input id="f_amt" type="number" value="${inc.amount}" class="${inputCls}" />
+        `, () => {
+          inc.amount = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
+          saveState();
+        });
+      }
+    };
+
+    window.openMasterForm = (kind, id) => {
+      const isNew = id === null;
+      const inputCls = 'w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none';
+
+      if (kind === 'expense') {
+        const item = isNew ? { name: '', type: 'EMI', source: appData.savingsAccounts[0]?.name || 'Primary Savings', defaultAmount: 0 } : appData.expenses.find(e => e.id === id);
+        const sources = [...appData.savingsAccounts.map(a => a.name), ...appData.creditCards.map(c => c.name)];
+        const currentAmt = isNew ? 0 : getExpenseAmount(item, ui.monthKey);
+        showModal(isNew ? 'Add Expense Master' : 'Edit Expense Master', `
+          <input id="m_name" placeholder="Expense Name" value="${item.name}" class="${inputCls}" />
+          <select id="m_type" class="${inputCls}">
+            ${['EMI', 'Bill', 'Tax', 'Insurance', 'Subscription'].map(t => `<option value="${t}" ${item.type === t ? 'selected' : ''}>${t}</option>`).join('')}
+          </select>
+          <select id="m_source" class="${inputCls}">
+            ${sources.map(s => `<option value="${s}" ${item.source === s ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+          <div>
+            <label class="text-xs text-[var(--muted)]">${formatMonthLabel(ui.monthKey)} Amount (₹)</label>
+            <input id="m_amt" type="number" value="${currentAmt}" class="${inputCls} tabular-nums mt-1" />
+          </div>
+        `, () => {
+          const name = document.getElementById('m_name').value.trim() || 'Untitled Expense';
+          const type = document.getElementById('m_type').value;
+          const source = document.getElementById('m_source').value;
+          const amt = Math.max(0, Number(document.getElementById('m_amt').value) || 0);
+          const cc = appData.creditCards.find(c => c.name === source);
+          if (isNew) {
+            appData.expenses.push({ id: 'exp_' + Date.now(), name, type, source, ccId: cc ? cc.id : '', defaultAmount: amt, amounts: { [ui.monthKey]: amt }, status: { [ui.monthKey]: 'proposed' } });
+          } else {
+            item.name = name; item.type = type; item.source = source; item.ccId = cc ? cc.id : '';
+            if (!item.amounts) item.amounts = {};
+            item.amounts[ui.monthKey] = amt;
+          }
+          saveState();
+        }, isNew ? null : () => {
+          appData.expenses = appData.expenses.filter(e => e.id !== id);
+          saveState();
+        });
+      } else if (kind === 'card') {
+        const cc = isNew ? { name: '', billDay: 15, dueDay: 5, dueAmount: 0, paid: false } : appData.creditCards.find(c => c.id === id);
+        showModal(isNew ? 'Add Credit Card' : 'Edit Credit Card', `
+          <input id="m_name" placeholder="Card Name" value="${cc.name}" class="${inputCls}" />
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="text-xs text-[var(--muted)]">Bill Day</label><input id="m_bill" type="number" min="1" max="31" value="${cc.billDay}" class="${inputCls}" /></div>
+            <div><label class="text-xs text-[var(--muted)]">Due Day</label><input id="m_due" type="number" min="1" max="31" value="${cc.dueDay}" class="${inputCls}" /></div>
+          </div>
+        `, () => {
+          const name = document.getElementById('m_name').value.trim() || 'New Card';
+          const billDay = Math.min(31, Math.max(1, Number(document.getElementById('m_bill').value) || 1));
+          const dueDay = Math.min(31, Math.max(1, Number(document.getElementById('m_due').value) || 1));
+          if (isNew) appData.creditCards.push({ id: 'cc_' + Date.now(), name, billDay, dueDay, dueAmount: 0, paid: false });
+          else { cc.name = name; cc.billDay = billDay; cc.dueDay = dueDay; }
+          saveState();
+        }, isNew ? null : () => {
+          appData.creditCards = appData.creditCards.filter(c => c.id !== id);
+          saveState();
+        });
+      } else if (kind === 'account') {
+        const acc = isNew ? { name: '', balance: 0, isPrimary: false } : appData.savingsAccounts.find(a => a.id === id);
+        showModal(isNew ? 'Add Savings Account' : 'Edit Savings Account', `
+          <input id="m_name" placeholder="Account Name" value="${acc.name}" class="${inputCls}" />
+          <input id="m_bal" type="number" placeholder="Balance (₹)" value="${acc.balance}" class="${inputCls} tabular-nums" />
+          <label class="flex items-center gap-2 text-xs"><input id="m_prim" type="checkbox" ${acc.isPrimary ? 'checked' : ''} /> Set as Primary Account</label>
+        `, () => {
+          const name = document.getElementById('m_name').value.trim() || 'Savings Account';
+          const balance = Math.max(0, Number(document.getElementById('m_bal').value) || 0);
+          const isPrimary = document.getElementById('m_prim').checked;
+          if (isPrimary) appData.savingsAccounts.forEach(a => a.isPrimary = false);
+          if (isNew) appData.savingsAccounts.push({ id: 'sa_' + Date.now(), name, balance, isPrimary });
+          else { acc.name = name; acc.balance = balance; acc.isPrimary = isPrimary; }
+          saveState();
+        }, isNew ? null : () => {
+          appData.savingsAccounts = appData.savingsAccounts.filter(a => a.id !== id);
+          saveState();
+        });
+      } else if (kind === 'income') {
+        const inc = isNew ? { name: '', amount: 0 } : appData.incomes.find(i => i.id === id);
+        showModal(isNew ? 'Add Income / Allowance' : 'Edit Income / Allowance', `
+          <input id="m_name" placeholder="Income Name" value="${inc.name}" class="${inputCls}" />
+          <input id="m_amt" type="number" placeholder="Monthly Amount (₹)" value="${inc.amount}" class="${inputCls} tabular-nums" />
+        `, () => {
+          const name = document.getElementById('m_name').value.trim() || 'Allowance';
+          const amount = Math.max(0, Number(document.getElementById('m_amt').value) || 0);
+          if (isNew) appData.incomes.push({ id: 'inc_' + Date.now(), name, amount });
+          else { inc.name = name; inc.amount = amount; }
+          saveState();
+        }, isNew ? null : () => {
+          appData.incomes = appData.incomes.filter(i => i.id !== id);
+          saveState();
+        });
+      }
+    };
+
+    window.openSettingsModal = () => {
+      const currentUrl = localStorage.getItem(GSHEET_URL_KEY) || '';
+      showModal('Google Sheets DB Sync', `
+        <p class="text-xs text-[var(--muted)]">Paste your Google Apps Script Web App URL below to sync live with Google Sheets.</p>
+        <input id="gs_url" placeholder="https://script.google.com/macros/s/.../exec" value="${currentUrl}" class="w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none" />
+        <button onclick="pushSeedToSheet()" class="w-full py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Push Current Data to Sheet Now</button>
+      `, () => {
+        const url = document.getElementById('gs_url').value.trim();
+        if (url) {
+          localStorage.setItem(GSHEET_URL_KEY, url);
+          pullFromGSheet(url);
+        } else {
+          localStorage.removeItem(GSHEET_URL_KEY);
+          setSyncBadge('Local Mode');
+        }
+      });
+    };
+
+    window.pushSeedToSheet = async () => {
+      const url = document.getElementById('gs_url').value.trim();
+      if (!url) return alert('Please paste your Web App URL first.');
+      localStorage.setItem(GSHEET_URL_KEY, url);
+      setSyncBadge('Pushing...');
+      await pushToGSheet(url);
+      document.getElementById('modalBackdrop').classList.add('hidden');
+    };
+
+    window.toggleTheme = () => {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+    };
+
+    // Init
+    if (localStorage.getItem(THEME_KEY) === 'dark' || (!localStorage.getItem(THEME_KEY) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+    }
+
+    const monthSel = document.getElementById('monthSelect');
+    buildMonthOptions().forEach(k => {
+      const opt = document.createElement('option');
+      opt.value = k;
+      opt.textContent = formatMonthLabel(k);
+      if (k === ui.monthKey) opt.selected = true;
+      monthSel.appendChild(opt);
+    });
+    monthSel.onchange = (e) => { ui.monthKey = e.target.value; render(); };
+
+    document.getElementById('modalClose').onclick = () => document.getElementById('modalBackdrop').classList.add('hidden');
+    document.getElementById('modalSave').onclick = () => {
+      if (activeModalSave) activeModalSave();
+      document.getElementById('modalBackdrop').classList.add('hidden');
+      render();
+    };
+    document.getElementById('modalDelete').onclick = () => {
+      if (activeModalDelete) activeModalDelete();
+      document.getElementById('modalBackdrop').classList.add('hidden');
+      render();
+    };
+    document.querySelectorAll('.nav-btn').forEach(btn => { btn.onclick = () => switchTab(btn.dataset.tab); });
+
+    const savedUrl = localStorage.getItem(GSHEET_URL_KEY);
+    if (savedUrl) pullFromGSheet(savedUrl);
+    render();
+  </script>
+</body>
+</html>
