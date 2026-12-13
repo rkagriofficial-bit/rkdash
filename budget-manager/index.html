@@ -415,9 +415,14 @@
       };
     }
 
+    function getIncomeAmount(inc, mKey) {
+      if (inc.amounts && inc.amounts[mKey] !== undefined) return Number(inc.amounts[mKey]) || 0;
+      return Number(inc.amount) || 0;
+    }
+
     function computeMetrics() {
       const m = ui.monthKey;
-      const totalIncome = appData.incomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+      const totalIncome = appData.incomes.reduce((s, i) => s + getIncomeAmount(i, m), 0);
 
       const byAccount = {};
       [...appData.savingsAccounts].sort(byName).forEach(a => { byAccount[a.name] = { total: 0, paid: 0, pending: 0 }; });
@@ -717,18 +722,19 @@
     }
 
     function renderAccounts() {
-      const totalInc = appData.incomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+      const m = ui.monthKey;
+      const totalInc = appData.incomes.reduce((s, i) => s + getIncomeAmount(i, m), 0);
       const sortedIncomes = [...appData.incomes].sort(byName);
       const sortedAccounts = [...appData.savingsAccounts].sort(byName);
       return `
         <section class="space-y-3.5">
           <div class="rounded-2xl p-3.5 bg-[var(--card)] border border-[var(--border)] space-y-2.5">
-            <div class="flex items-center justify-between"><h2 class="text-sm font-semibold">Salary & Allowances</h2><span class="text-xs font-bold tabular-nums text-[var(--success)]">${fmt(totalInc)}</span></div>
+            <div class="flex items-center justify-between"><h2 class="text-sm font-semibold">Salary & Allowances (${formatMonthLabel(m)})</h2><span class="text-xs font-bold tabular-nums text-[var(--success)]">${fmt(totalInc)}</span></div>
             <div class="space-y-2">
               ${sortedIncomes.map(inc => `
                 <div class="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
                   <span class="text-xs font-medium">${inc.name}</span>
-                  <div class="flex items-center gap-2"><span class="text-xs font-bold tabular-nums">${fmt(inc.amount)}</span><button onclick="openQuickEdit('income', '${inc.id}')" class="text-xs px-2 py-1 rounded bg-[var(--secondary)]">Edit</button></div>
+                  <div class="flex items-center gap-2"><span class="text-xs font-bold tabular-nums">${fmt(getIncomeAmount(inc, m))}</span><button onclick="openQuickEdit('income', '${inc.id}')" class="text-xs px-2 py-1 rounded bg-[var(--secondary)]">Edit</button></div>
                 </div>
               `).join('')}
             </div>
@@ -789,7 +795,7 @@
       } else {
         listHtml = appData.incomes.filter(i => !q || i.name.toLowerCase().includes(q)).sort(byName).map(inc => `
           <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
-            <div class="min-w-0"><p class="text-xs font-semibold truncate">${inc.name}</p><p class="text-xs text-[var(--muted)] tabular-nums">${fmt(inc.amount)} / month</p></div>
+            <div class="min-w-0"><p class="text-xs font-semibold truncate">${inc.name}</p><p class="text-xs text-[var(--muted)] tabular-nums">${fmt(getIncomeAmount(inc, ui.monthKey))} (${formatMonthLabel(ui.monthKey)})</p></div>
             <button onclick="openMasterForm('income', '${inc.id}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] font-medium shrink-0">Edit</button>
           </div>`).join('');
       }
@@ -962,8 +968,10 @@
         });
       } else if (type === 'income') {
         const inc = appData.incomes.find(i => i.id === id);
-        showModal(`Update ${inc.name}`, `<p class="text-xs text-[var(--muted)]">Monthly Amount (₹)</p><input id="f_amt" type="number" value="${inc.amount}" class="${inputCls}" />`, () => {
-          inc.amount = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
+        const curAmt = getIncomeAmount(inc, ui.monthKey);
+        showModal(`Update ${inc.name}`, `<p class="text-xs text-[var(--muted)]">${formatMonthLabel(ui.monthKey)} Amount (₹)</p><input id="f_amt" type="number" value="${curAmt}" class="${inputCls}" />`, () => {
+          if (!inc.amounts) inc.amounts = {};
+          inc.amounts[ui.monthKey] = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
           saveState();
         });
       }
@@ -1109,15 +1117,23 @@
           saveState();
         });
       } else if (kind === 'income') {
-        const inc = isNew ? { name: '', amount: 0 } : appData.incomes.find(i => i.id === id);
+        const inc = isNew ? { name: '', amount: 0, amounts: {} } : appData.incomes.find(i => i.id === id);
+        const curAmt = isNew ? 0 : getIncomeAmount(inc, ui.monthKey);
         showModal(isNew ? 'Add Income / Allowance' : 'Edit Income / Allowance', `
           <input id="m_name" placeholder="Income Name" value="${inc.name}" class="${inputCls}" />
-          <input id="m_amt" type="number" placeholder="Monthly Amount (₹)" value="${inc.amount}" class="${inputCls} tabular-nums" />
+          <div>
+            <label class="text-xs text-[var(--muted)]">${formatMonthLabel(ui.monthKey)} Amount (₹)</label>
+            <input id="m_amt" type="number" placeholder="Amount (₹)" value="${curAmt}" class="${inputCls} tabular-nums mt-1" />
+          </div>
         `, () => {
           const name = document.getElementById('m_name').value.trim() || 'Allowance';
           const amount = Math.max(0, Number(document.getElementById('m_amt').value) || 0);
-          if (isNew) appData.incomes.push({ id: 'inc_' + Date.now(), name, amount });
-          else { inc.name = name; inc.amount = amount; }
+          if (isNew) appData.incomes.push({ id: 'inc_' + Date.now(), name, amount, amounts: { [ui.monthKey]: amount } });
+          else {
+            inc.name = name;
+            if (!inc.amounts) inc.amounts = {};
+            inc.amounts[ui.monthKey] = amount;
+          }
           saveState();
         }, isNew ? null : () => {
           appData.incomes = appData.incomes.filter(i => i.id !== id);
