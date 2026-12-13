@@ -592,6 +592,13 @@
 
       const filtered = appData.expenses.filter(e => {
         if (isCCView ? !e.ccId : !!e.ccId) return false;
+        const explicitAmt = (e.amounts && e.amounts[m] !== undefined) ? Number(e.amounts[m]) : null;
+        if (e.frequency === 'annual' && e.dueMonth !== m.split('-')[1] && !(explicitAmt > 0)) return false;
+        if (e.frequency === 'one-time' && e.dueMonth !== m && !(explicitAmt > 0)) return false;
+        if (e.type === 'EMI') {
+          const prog = getEmiProgress(e, m);
+          if (prog && !prog.active && !(explicitAmt > 0)) return false;
+        }
         if (ui.hideZeroExpenses && getExpenseAmount(e, m) <= 0) return false;
         if (ui.expenseFilterType !== 'All' && e.type !== ui.expenseFilterType) return false;
         if (!isCCView && ui.expenseFilterStatus !== 'All' && getExpenseStatus(e, m) !== ui.expenseFilterStatus) return false;
