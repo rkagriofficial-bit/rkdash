@@ -427,22 +427,32 @@
       const byAccount = {};
       [...appData.savingsAccounts].sort(byName).forEach(a => { byAccount[a.name] = { total: 0, paid: 0, pending: 0 }; });
 
+      const byCategory = {};
+      ['EMI', 'Bill', 'Tax', 'Insurance', 'Subscription', 'Other'].forEach(t => {
+        byCategory[t] = { total: 0, savings: 0, cc: 0 };
+      });
+
       let committedSavingsExp = 0;
       let savingsPending = 0;
       appData.expenses.forEach(e => {
-        if (e.ccId) return;
         const amt = getExpenseAmount(e, m);
         const st = getExpenseStatus(e, m);
-        if (amt > 0 && st !== 'postponed') {
-          committedSavingsExp += amt;
-          const src = e.source || 'Unassigned';
-          if (!byAccount[src]) byAccount[src] = { total: 0, paid: 0, pending: 0 };
-          byAccount[src].total += amt;
-          if (st === 'paid') byAccount[src].paid += amt;
-          else {
-            byAccount[src].pending += amt;
-            savingsPending += amt;
-          }
+        if (amt <= 0 || st === 'postponed') return;
+        const cat = byCategory[e.type] ? e.type : 'Other';
+        byCategory[cat].total += amt;
+        if (e.ccId) {
+          byCategory[cat].cc += amt;
+          return;
+        }
+        byCategory[cat].savings += amt;
+        committedSavingsExp += amt;
+        const src = e.source || 'Unassigned';
+        if (!byAccount[src]) byAccount[src] = { total: 0, paid: 0, pending: 0 };
+        byAccount[src].total += amt;
+        if (st === 'paid') byAccount[src].paid += amt;
+        else {
+          byAccount[src].pending += amt;
+          savingsPending += amt;
         }
       });
 
@@ -462,7 +472,7 @@
       const dailyPerDay = availableDaily / Math.max(1, daysUntilSalary);
 
       return {
-        totalIncome, committedSavingsExp, savingsPending, byAccount, totalCCBills, totalCCPaid, totalCCPending,
+        totalIncome, committedSavingsExp, savingsPending, byAccount, byCategory, totalCCBills, totalCCPaid, totalCCPending,
         totalRequired, totalPending, availableDaily, additionalRequired, dailyPerDay, daysUntilSalary, nextSalaryLabel
       };
     }
@@ -528,6 +538,25 @@
                 </div>
                 <span class="font-bold tabular-nums">${fmt(v.total)}</span>
               </div>
+            `).join('')}
+          </div>
+        </section>
+
+        <!-- Estimated by Category (EMI, Bill, Subscription, Tax, Insurance, Other) -->
+        <section class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Estimated by Category</h2>
+            <button onclick="ui.expenseFilterType='All'; switchTab('expenses')" class="text-xs text-[var(--primary)] font-medium">All →</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            ${Object.entries(kpi.byCategory).filter(([,v]) => v.total > 0).map(([cat, v]) => `
+              <button onclick="ui.expenseView='${v.savings > 0 ? 'savings' : 'cc_emis'}'; ui.expenseFilterType='${cat}'; switchTab('expenses')" class="text-left p-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-0.5">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="font-semibold">${cat}</span>
+                  <span class="font-bold tabular-nums">${fmt(v.total)}</span>
+                </div>
+                ${v.cc > 0 && v.savings > 0 ? `<p class="text-[var(--muted)] truncate">Sav ${fmt(v.savings)} · CC ${fmt(v.cc)}</p>` : (v.cc > 0 ? `<p class="text-[var(--muted)]">Via CC</p>` : `<p class="text-[var(--muted)]">Via Savings</p>`)}
+              </button>
             `).join('')}
           </div>
         </section>
