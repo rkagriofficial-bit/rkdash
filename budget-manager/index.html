@@ -43,7 +43,7 @@
     .tabular-nums { font-variant-numeric: tabular-nums; }
   </style>
 </head>
-<body class="min-h-screen flex flex-col">
+<body class="min-h-[100dvh] flex flex-col">
   <!-- App Shell -->
   <div class="w-full max-w-md mx-auto flex-1 flex flex-col min-w-0 bg-[var(--bg)] sm:border-x sm:border-[var(--border)]">
     <!-- Top Bar -->
@@ -69,7 +69,7 @@
     <main id="appContent" class="flex-1 p-3.5 pb-24 space-y-3.5 overflow-y-auto"></main>
 
     <!-- Bottom Navigation -->
-    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 grid grid-cols-5 bg-[var(--card)] border-t border-[var(--border)] text-xs">
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 grid grid-cols-5 bg-[var(--card)] border-t border-[var(--border)] text-xs pb-[env(safe-area-inset-bottom)]">
       <button data-tab="home" class="nav-btn py-2.5 px-1 flex flex-col items-center gap-1 font-medium">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
         <span>Home</span>
@@ -112,9 +112,20 @@
     const STORAGE_KEY = 'budget_manager_data_v1';
     const GSHEET_URL_KEY = 'budget_manager_gsheet_url';
     const THEME_KEY = 'budget_manager_theme';
+    // Hardcoded Google Apps Script Web App URL so every device auto-connects
+    const DEFAULT_GSHEET_URL = 'https://script.google.com/macros/s/AKfycbwIvO-hxSAGd_YeNXj_Sq3ORXr6FJX9VmWOgjo1mCQ4J7LGIHlWKaGugBm-EFNIbhysmA/exec';
+
+    function getGSheetUrl() {
+      const paramUrl = new URLSearchParams(window.location.search).get('api');
+      if (paramUrl) {
+        localStorage.setItem(GSHEET_URL_KEY, paramUrl);
+        return paramUrl;
+      }
+      return localStorage.getItem(GSHEET_URL_KEY) || DEFAULT_GSHEET_URL || '';
+    }
 
     // Default seed data matching user's spreadsheet
-    const DEFAULT_GSHEET_URL = 'https://script.google.com/macros/s/AKfycbwIvO-hxSAGd_YeNXj_Sq3ORXr6FJX9VmWOgjo1mCQ4J7LGIHlWKaGugBm-EFNIbhysmA/exec';
+    const DEFAULT_DATA = {
       incomes: [
         { id: 'inc1', name: 'Monthly Salary', amount: 52000 },
         { id: 'inc2', name: 'Allowance 1', amount: 3500 },
@@ -131,20 +142,37 @@
         { id: 'cc3', name: 'Kiwi RuPay', billDay: 5, dueDay: 25, dueAmount: 3100, paid: true }
       ],
       expenses: [
-        { id: '1', name: 'Personal Loan EMI', type: 'EMI', source: 'Primary Savings', ccId: '', defaultAmount: 10999, amounts: {}, status: {} },
-        { id: '2', name: 'Solar EMI', type: 'EMI', source: 'Primary Savings', ccId: '', defaultAmount: 3750, amounts: {}, status: {} },
-        { id: '3', name: 'Car Loan EMI', type: 'EMI', source: 'Savings Account 2', ccId: '', defaultAmount: 13000, amounts: {}, status: {} },
-        { id: '4', name: 'CC Personal Loan EMI', type: 'EMI', source: 'SBI Card', ccId: 'cc1', defaultAmount: 5375, amounts: {}, status: {} },
-        { id: '5', name: 'SBI Convert EMI', type: 'EMI', source: 'SBI Card', ccId: 'cc1', defaultAmount: 0, amounts: {}, status: {} },
-        { id: '6', name: 'RBL EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: {}, status: {} },
-        { id: '7', name: 'Mobile EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 2300, amounts: {}, status: {} },
-        { id: '8', name: 'Kiwi EMI', type: 'EMI', source: 'Kiwi RuPay', ccId: 'cc3', defaultAmount: 2566, amounts: {}, status: {} },
-        { id: '9', name: 'Postpaid', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 1945, amounts: {}, status: {} },
-        { id: '10', name: 'KSEB', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 285, amounts: {}, status: {} },
-        { id: '11', name: 'Broadband', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 599, amounts: {}, status: {} },
-        { id: '12', name: 'Professional Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: {}, status: {} },
-        { id: '13', name: 'Land Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: {}, status: {} },
-        { id: '29', name: 'Microsoft Office 365', type: 'Subscription', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: {}, status: {} }
+        { id: '1', name: 'Personal Loan EMI', type: 'EMI', source: 'Primary Savings', ccId: '', defaultAmount: 10999, amounts: { '2026-12': 10999, '2027-01': 10999, '2027-02': 10999 }, status: {} },
+        { id: '2', name: 'Solar EMI', type: 'EMI', source: 'Primary Savings', ccId: '', defaultAmount: 3750, amounts: { '2026-12': 3750, '2027-01': 3750, '2027-02': 3750 }, status: {} },
+        { id: '3', name: 'Car Loan EMI', type: 'EMI', source: 'Savings Account 2', ccId: '', defaultAmount: 13000, amounts: { '2026-12': 13000, '2027-01': 13000, '2027-02': 13000 }, status: {} },
+        { id: '4', name: 'CC Personal Loan EMI', type: 'EMI', source: 'SBI Card', ccId: 'cc1', defaultAmount: 5375, amounts: { '2026-12': 5375, '2027-01': 5375, '2027-02': 5375 }, status: {} },
+        { id: '5', name: 'SBI Convert Emi', type: 'EMI', source: 'SBI Card', ccId: 'cc1', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '6', name: 'RBL EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '7', name: 'Mobile EMI', type: 'EMI', source: 'RBL Card', ccId: 'cc2', defaultAmount: 2300, amounts: { '2026-12': 2300, '2027-01': 2300, '2027-02': 0 }, status: {} },
+        { id: '8', name: 'Kiwi EMI', type: 'EMI', source: 'Kiwi RuPay', ccId: 'cc3', defaultAmount: 2566, amounts: { '2026-12': 2566, '2027-01': 2566, '2027-02': 2566 }, status: {} },
+        { id: '9', name: 'Postpaid', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 1945, amounts: { '2026-12': 1945, '2027-01': 1945, '2027-02': 1945 }, status: {} },
+        { id: '10', name: 'Kseb', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 285, amounts: { '2026-12': 285, '2027-01': 285, '2027-02': 285 }, status: {} },
+        { id: '11', name: 'Broadband', type: 'Bill', source: 'Primary Savings', ccId: '', defaultAmount: 599, amounts: { '2026-12': 599, '2027-01': 599, '2027-02': 599 }, status: {} },
+        { id: '12', name: 'Professional Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 1250, '2027-02': 0 }, status: {} },
+        { id: '13', name: 'Land Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 4750, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '14', name: 'Income Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '15', name: 'Building Tax', type: 'Tax', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '16', name: 'Insurance Ola', type: 'Insurance', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '17', name: 'Two wheeler Insurance', type: 'Insurance', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '18', name: 'Star Health', type: 'Insurance', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '19', name: 'Car Insurance', type: 'Insurance', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '20', name: 'Youtube', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '21', name: 'Tata Play', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '22', name: 'Google One', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '23', name: 'Truecaller', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '24', name: 'Hotstar', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '25', name: 'Drivvo', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '26', name: 'Amazon', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '27', name: 'Zee5', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '28', name: 'Kaspersky', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '29', name: 'Microsoft Office 365', type: 'Subscription', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 6900, '2027-02': 0 }, status: {} },
+        { id: '30', name: 'CIBIL', type: 'Subscription', source: 'Primary Savings', ccId: '', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} },
+        { id: '31', name: 'RBLSubscription', type: 'Subscription', source: 'RBL Card', ccId: 'cc2', defaultAmount: 0, amounts: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, status: {} }
       ]
     };
 
@@ -220,7 +248,7 @@
 
     function saveState() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
-      const url = localStorage.getItem(GSHEET_URL_KEY);
+      const url = getGSheetUrl();
       if (url) {
         setSyncBadge('Syncing...');
         clearTimeout(syncTimer);
@@ -237,14 +265,17 @@
     async function pullFromGSheet(url) {
       setSyncBadge('Loading...');
       try {
-        const res = await fetch(url);
+        const res = await fetch(url, { redirect: 'follow' });
         const json = await res.json();
         if (json.ok && json.data) {
           if ((json.data.expenses || []).length > 0 || (json.data.incomes || []).length > 0) {
             appData = json.data;
             localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+            setSyncBadge('Synced');
+          } else {
+            // Sheet is empty on first run: initialize it with the 31 migrated items
+            await pushToGSheet(url);
           }
-          setSyncBadge('Synced');
           render();
         } else {
           setSyncBadge('Sync Error');
@@ -258,6 +289,7 @@
       try {
         const res = await fetch(url, {
           method: 'POST',
+          redirect: 'follow',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action: 'syncAll', data: appData })
         });
@@ -799,11 +831,12 @@
     };
 
     window.openSettingsModal = () => {
-      const currentUrl = localStorage.getItem(GSHEET_URL_KEY) || '';
+      const currentUrl = getGSheetUrl();
       showModal('Google Sheets DB Sync', `
-        <p class="text-xs text-[var(--muted)]">Paste your Google Apps Script Web App URL below to sync live with Google Sheets.</p>
+        <p class="text-xs text-[var(--muted)]">Paste your Google Apps Script Web App URL below. To avoid re-entering on new devices, set <code>DEFAULT_GSHEET_URL</code> in <code>index.html</code> or copy the bookmark link below.</p>
         <input id="gs_url" placeholder="https://script.google.com/macros/s/.../exec" value="${currentUrl}" class="w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none" />
         <button onclick="pushSeedToSheet()" class="w-full py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Push Current Data to Sheet Now</button>
+        <button onclick="copyBookmarkLink()" class="w-full py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Copy Auto-Connect Bookmark Link</button>
       `, () => {
         const url = document.getElementById('gs_url').value.trim();
         if (url) {
@@ -823,6 +856,18 @@
       setSyncBadge('Pushing...');
       await pushToGSheet(url);
       document.getElementById('modalBackdrop').classList.add('hidden');
+    };
+
+    window.copyBookmarkLink = async () => {
+      const url = document.getElementById('gs_url').value.trim();
+      if (!url) return alert('Please paste your Web App URL first.');
+      const shareUrl = `${window.location.origin}${window.location.pathname}?api=${encodeURIComponent(url)}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        alert('Auto-connect link copied! Bookmark it on your phone.');
+      } catch (e) {
+        prompt('Copy this auto-connect link:', shareUrl);
+      }
     };
 
     window.toggleTheme = () => {
@@ -858,7 +903,7 @@
     };
     document.querySelectorAll('.nav-btn').forEach(btn => { btn.onclick = () => switchTab(btn.dataset.tab); });
 
-    const savedUrl = localStorage.getItem(GSHEET_URL_KEY);
+    const savedUrl = getGSheetUrl();
     if (savedUrl) pullFromGSheet(savedUrl);
     render();
   </script>
