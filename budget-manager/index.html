@@ -381,87 +381,97 @@
     }
 
     function getCCMonthlyBill(cc, mKey) {
-      if (cc.monthlyBills && cc.monthlyBills[mKey]) return cc.monthlyBills[mKey];
-      return { dueAmount: cc.dueAmount || 0, paid: !!cc.paid, deductionDate: '' };
+      if (cc.monthlyBills && cc.monthlyBills[mKey]) {
+        const b = cc.monthlyBills[mKey];
+        return {
+          dueAmount: Number(b.dueAmount) || 0,
+          paid: !!b.paid,
+          deductionDate: b.deductionDate || '',
+          includesEmi: b.includesEmi !== false
+        };
+      }
+      return { dueAmount: cc.dueAmount || 0, paid: !!cc.paid, deductionDate: '', includesEmi: true };
+    }
+
+    function getCCEffectiveBill(cc, mKey) {
+      const info = getCCBillingInfo(cc, mKey);
+      const bill = getCCMonthlyBill(cc, mKey);
+      const attachedSum = appData.expenses
+        .filter(e => e.ccId === cc.id && getExpenseStatus(e, info.cycleMonthKey) !== 'postponed')
+        .reduce((s, e) => s + getExpenseEffectiveAmount(e, info.cycleMonthKey), 0);
+      let effective = attachedSum;
+      if (bill.dueAmount > 0) {
+        effective = bill.includesEmi ? bill.dueAmount : (bill.dueAmount + attachedSum);
+      }
+      return { effective, attachedSum, bill, info };
     }
 
     function computeMetrics() {
       const m = ui.monthKey;
       const totalIncome = appData.incomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
-      const primaryAcc = appData.savingsAccounts.find(a => a.isPrimary) || appData.savingsAccounts[0] || { balance: 0, name: 'Primary' };
       const totalSavings = appData.savingsAccounts.reduce((s, a) => s + (Number(a.balance) || 0), 0);
 
-      // Direct-bank expenses (not attached to a CC)
-      let directActiveTotal = 0;
-      let directUnpaid = 0;
+      // 1. Committed Expenditure (Expected direct-bank payments this month, excluding postponed)
+      let committedExpenditure = 0;
       appData.expenses.forEach(e => {
         const amt = getExpenseEffectiveAmount(e, m);
         if (amt <= 0) return;
         const st = getExpenseStatus(e, m);
         if (!e.ccId && st !== 'postponed') {
-          directActiveTotal += amt;
-          if (st === 'proposed') directUnpaid += amt;
+          committedExpenditure += amt;
         }
       });
 
-      // Credit Card obligations for month m (dueAmount ALREADY includes attached EMIs from the card's cycle month)
-      let totalCCOutflow = 0;
-      let unpaidCCBills = 0;
+      // 2. CC Bills Due to Pay This Month (respects whether due covers expected EMI or not)
+      let ccBillsDue = 0;
       appData.creditCards.forEach(cc => {
-        const info = getCCBillingInfo(cc, m);
-        const bill = getCCMonthlyBill(cc, m);
-        const attachedSum = appData.expenses
-          .filter(e => e.ccId === cc.id && getExpenseStatus(e, info.cycleMonthKey) !== 'postponed')
-          .reduce((s, e) => s + getExpenseEffectiveAmount(e, info.cycleMonthKey), 0);
-        const effectiveBill = bill.dueAmount > 0 ? bill.dueAmount : attachedSum;
-        totalCCOutflow += effectiveBill;
-        if (!bill.paid) unpaidCCBills += effectiveBill;
+        ccBillsDue += getCCEffectiveBill(cc, m).effective;
       });
 
+      // 3. Available for Daily Expenses (Balance) = Salary - Committed Expenditure - CC Bills Due
       const { daysUntilSalary, nextSalaryLabel } = getSalaryCountdown();
-      const availableDaily = primaryAcc.balance - directUnpaid - unpaidCCBills;
+      const availableDaily = totalIncome - committedExpenditure - ccBillsDue;
       const dailyPerDay = availableDaily / Math.max(1, daysUntilSalary);
-      const totalMonthlyOutflow = directActiveTotal + totalCCOutflow;
-      const salaryDayDiff = totalIncome - totalMonthlyOutflow;
 
       return {
-        totalIncome, primaryAcc, totalSavings, directUnpaid, unpaidCCBills,
-        availableDaily, dailyPerDay, daysUntilSalary, nextSalaryLabel,
-        totalMonthlyOutflow, salaryDayDiff
+        totalIncome, committedExpenditure, ccBillsDue, totalSavings,
+        availableDaily, dailyPerDay, daysUntilSalary, nextSalaryLabel
       };
     }
 
     function renderHome() {
       const kpi = computeMetrics();
-      const isShort = kpi.salaryDayDiff < 0;
-      const isDailyNeg = kpi.availableDaily < 0;
+      const isShort = kpi.availableDaily < 0;
       const pending = appData.expenses
         .filter(e => !e.ccId && getExpenseAmount(e, ui.monthKey) > 0 && getExpenseStatus(e, ui.monthKey) === 'proposed')
         .slice(0, 5);
 
       return `
         <section class="rounded-2xl p-4 bg-[var(--card)] border border-[var(--border)] space-y-3">
-          <div class="flex items-start justify-between gap-2">
+          <div class="space-y-2 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="text-[var(--muted)]">Salary Expected / Received</span>
+              <span class="font-semibold tabular-nums text-[var(--success)]">+${fmt(kpi.totalIncome)}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-[var(--muted)]">Committed Expenditure</span>
+              <span class="font-semibold tabular-nums">-${fmt(kpi.committedExpenditure)}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-[var(--muted)]">CC Bills Due This Month</span>
+              <span class="font-semibold tabular-nums">-${fmt(kpi.ccBillsDue)}</span>
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-[var(--border)] flex items-start justify-between gap-2">
             <div>
-              <p class="text-xs text-[var(--muted)]">Available for Daily Expenses</p>
-              <p class="text-2xl font-bold tabular-nums mt-0.5 ${isDailyNeg ? 'text-[var(--error)]' : ''}">${fmt(kpi.availableDaily)}</p>
+              <p class="text-xs font-medium text-[var(--muted)]">Available for Daily Expenses (Balance)</p>
+              <p class="text-2xl font-bold tabular-nums mt-0.5 ${isShort ? 'text-[var(--error)]' : ''}">${fmt(kpi.availableDaily)}</p>
               <p class="text-xs text-[var(--muted)] mt-0.5">
-                ${isDailyNeg ? 'Overcommitted from Primary' : `${fmt(kpi.dailyPerDay)} / day · ${kpi.daysUntilSalary}d left (Next: ${kpi.nextSalaryLabel})`}
+                ${isShort ? 'Monthly budget short on salary day' : `${fmt(kpi.dailyPerDay)} / day · ${kpi.daysUntilSalary}d left (Next: ${kpi.nextSalaryLabel})`}
               </p>
             </div>
             <span class="text-xs px-2.5 py-1 rounded-full font-medium bg-[var(--secondary)]">${kpi.daysUntilSalary}d</span>
-          </div>
-
-          <div class="rounded-xl p-3 border ${isShort ? 'border-[var(--error)]/40 bg-[var(--error)]/10' : 'border-[var(--success)]/40 bg-[var(--success)]/10'} flex items-center justify-between gap-2">
-            <div>
-              <p class="text-xs font-semibold ${isShort ? 'text-[var(--error)]' : 'text-[var(--success)]'}">
-                ${isShort ? 'Salary Day Shortfall' : 'Salary Day Surplus'}
-              </p>
-              <p class="text-xs text-[var(--muted)]">Income ${fmt(kpi.totalIncome)} vs Outflow ${fmt(kpi.totalMonthlyOutflow)}</p>
-            </div>
-            <p class="text-base font-bold tabular-nums ${isShort ? 'text-[var(--error)]' : 'text-[var(--success)]'}">
-              ${isShort ? '-' : '+'}${fmt(Math.abs(kpi.salaryDayDiff))}
-            </p>
           </div>
         </section>
 
@@ -491,8 +501,7 @@
           </div>
           <div class="space-y-2">
             ${appData.creditCards.map(cc => {
-              const info = getCCBillingInfo(cc, ui.monthKey);
-              const bill = getCCMonthlyBill(cc, ui.monthKey);
+              const { effective, attachedSum, bill, info } = getCCEffectiveBill(cc, ui.monthKey);
               return `
               <div class="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-2">
                 <div class="min-w-0">
@@ -500,10 +509,10 @@
                     <span class="text-xs font-semibold truncate">${cc.name}</span>
                     <span class="text-xs px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted)]">${info.cycleLabel}</span>
                   </div>
-                  <p class="text-xs text-[var(--muted)]">Due ${info.dueLabel} · ${bill.paid ? `Paid${bill.deductionDate ? ' (' + formatShortDate(bill.deductionDate) + ')' : ''}` : 'Pending'}</p>
+                  <p class="text-xs text-[var(--muted)]">Due ${info.dueLabel} · ${bill.paid ? 'Paid' : 'Pending'}${attachedSum > 0 ? (bill.includesEmi ? ' · EMI incl.' : ` · +${fmt(attachedSum)} EMI`) : ''}</p>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                  <span class="text-xs font-bold tabular-nums ${bill.paid ? 'line-through text-[var(--muted)]' : ''}">${fmt(bill.dueAmount)}</span>
+                  <span class="text-xs font-bold tabular-nums ${bill.paid ? 'line-through text-[var(--muted)]' : ''}">${fmt(effective)}</span>
                   <button onclick="openQuickEdit('cc', '${cc.id}')" class="text-xs px-2.5 py-1 rounded-lg bg-[var(--secondary)] font-medium">Edit</button>
                 </div>
               </div>
@@ -592,10 +601,8 @@
             <p class="text-xs text-[var(--muted)]">Bills span previous month to current month (includes attached EMIs)</p>
           </div>
           ${appData.creditCards.map(cc => {
-            const info = getCCBillingInfo(cc, m);
-            const bill = getCCMonthlyBill(cc, m);
+            const { effective, attachedSum, bill, info } = getCCEffectiveBill(cc, m);
             const attached = appData.expenses.filter(e => e.ccId === cc.id && getExpenseAmount(e, info.cycleMonthKey) > 0);
-            const emiSum = attached.reduce((s, e) => s + getExpenseEffectiveAmount(e, info.cycleMonthKey), 0);
             return `
               <div class="rounded-2xl p-3.5 bg-[var(--card)] border border-[var(--border)] space-y-3">
                 <div class="flex items-start justify-between gap-2">
@@ -605,12 +612,13 @@
                     <p class="text-xs text-[var(--muted)]">Due: ${info.dueLabel}${bill.deductionDate ? ` · Paid ${formatShortDate(bill.deductionDate)}` : ''}</p>
                   </div>
                   <div class="text-right">
-                    <p class="text-base font-bold tabular-nums ${bill.paid ? 'line-through text-[var(--muted)]' : ''}">${fmt(bill.dueAmount)}</p>
+                    <p class="text-base font-bold tabular-nums ${bill.paid ? 'line-through text-[var(--muted)]' : ''}">${fmt(effective)}</p>
+                    ${bill.dueAmount > 0 && !bill.includesEmi && attachedSum > 0 ? `<p class="text-xs text-[var(--warning)]">Due ${fmt(bill.dueAmount)} + ${fmt(attachedSum)} EMI</p>` : ''}
                     <button onclick="toggleCCPaid('${cc.id}')" class="text-xs font-medium ${bill.paid ? 'text-[var(--success)]' : 'text-[var(--primary)]'}">${bill.paid ? '✓ Marked Paid' : 'Mark Paid'}</button>
                   </div>
                 </div>
-                ${attached.length > 0 ? `<div class="pt-2 border-t border-[var(--border)] space-y-1"><p class="text-xs text-[var(--muted)]">Included EMIs (${formatMonthLabel(info.cycleMonthKey)}: ${fmt(emiSum)})</p>${attached.map(e => `<div class="flex justify-between text-xs"><span>${e.name}</span><span class="tabular-nums font-medium">${fmt(getExpenseEffectiveAmount(e, info.cycleMonthKey))}</span></div>`).join('')}</div>` : ''}
-                <button onclick="openQuickEdit('cc', '${cc.id}')" class="w-full py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Enter Bill / Update Due & Date</button>
+                ${attached.length > 0 ? `<div class="pt-2 border-t border-[var(--border)] space-y-1"><p class="text-xs text-[var(--muted)]">Expected EMIs (${formatMonthLabel(info.cycleMonthKey)}: ${fmt(attachedSum)} · ${bill.includesEmi ? 'Covered in due' : 'Added on top of due'})</p>${attached.map(e => `<div class="flex justify-between text-xs"><span>${e.name}</span><span class="tabular-nums font-medium">${fmt(getExpenseEffectiveAmount(e, info.cycleMonthKey))}</span></div>`).join('')}</div>` : ''}
+                <button onclick="openQuickEdit('cc', '${cc.id}')" class="w-full py-2 rounded-xl bg-[var(--secondary)] text-xs font-semibold">Enter Current CC Due & EMI Coverage</button>
               </div>
             `;
           }).join('')}
@@ -815,7 +823,8 @@
       cc.monthlyBills[ui.monthKey] = {
         dueAmount: cur.dueAmount,
         paid: nextPaid,
-        deductionDate: nextPaid ? (cur.deductionDate || todayISO()) : ''
+        deductionDate: nextPaid ? (cur.deductionDate || todayISO()) : '',
+        includesEmi: cur.includesEmi
       };
       cc.dueAmount = cur.dueAmount;
       cc.paid = nextPaid;
@@ -840,13 +849,23 @@
       const inputCls = 'w-full px-3 py-2 text-sm rounded-xl bg-[var(--bg)] border border-[var(--border)] outline-none tabular-nums';
       if (type === 'cc') {
         const cc = appData.creditCards.find(c => c.id === id);
-        const info = getCCBillingInfo(cc, ui.monthKey);
-        const bill = getCCMonthlyBill(cc, ui.monthKey);
-        showModal(`Update ${cc.name} (${formatMonthLabel(ui.monthKey)})`, `
-          <p class="text-xs text-[var(--muted)]">Cycle: ${info.cycleLabel} · Due: ${info.dueLabel} (includes EMIs)</p>
+        const { attachedSum, bill, info } = getCCEffectiveBill(cc, ui.monthKey);
+        showModal(`Enter ${cc.name} Due (${formatMonthLabel(ui.monthKey)})`, `
+          <p class="text-xs text-[var(--muted)]">Cycle: ${info.cycleLabel} · Due: ${info.dueLabel}</p>
           <div>
-            <label class="text-xs text-[var(--muted)]">Billed / Due Amount (₹)</label>
+            <label class="text-xs text-[var(--muted)]">Current CC Due Amount (₹)</label>
             <input id="f_amt" type="number" value="${bill.dueAmount}" class="${inputCls} mt-1" />
+          </div>
+          <div class="p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-1.5">
+            <p class="text-xs font-medium">Does this due already cover expected EMI (${fmt(attachedSum)})?</p>
+            <label class="flex items-center gap-2 text-xs">
+              <input type="radio" name="f_incl" value="yes" ${bill.includesEmi ? 'checked' : ''} />
+              <span>Yes — Expected EMI is included in this due</span>
+            </label>
+            <label class="flex items-center gap-2 text-xs">
+              <input type="radio" name="f_incl" value="no" ${!bill.includesEmi ? 'checked' : ''} />
+              <span>No — Add expected EMI (${fmt(attachedSum)}) separately</span>
+            </label>
           </div>
           <div>
             <label class="text-xs text-[var(--muted)]">Deduction / Payment Date (optional)</label>
@@ -855,8 +874,10 @@
         `, () => {
           const amt = Math.max(0, Number(document.getElementById('f_amt').value) || 0);
           const dDate = document.getElementById('f_date').value || '';
+          const inclEl = document.querySelector('input[name="f_incl"]:checked');
+          const includesEmi = inclEl ? inclEl.value === 'yes' : true;
           if (!cc.monthlyBills) cc.monthlyBills = {};
-          cc.monthlyBills[ui.monthKey] = { dueAmount: amt, paid: bill.paid, deductionDate: dDate };
+          cc.monthlyBills[ui.monthKey] = { dueAmount: amt, paid: bill.paid, deductionDate: dDate, includesEmi };
           cc.dueAmount = amt;
           saveState();
         });
