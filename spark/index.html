@@ -1590,6 +1590,7 @@
       <div style="display: inline-flex; align-items: center; background: var(--bg-card-subtle); border-radius: var(--radius-md); padding: 3px;">
         <button onclick="switchRegisterSubTab('leave')" id="subTabBtnLeave" class="btn btn-sm" style="background: var(--primary); color: #ffffff; border-radius: 8px; font-weight: 700;">Leave Register</button>
         <button onclick="switchRegisterSubTab('od')" id="subTabBtnOD" class="btn btn-sm" style="background: transparent; color: var(--text-secondary); border-radius: 8px; font-weight: 700;">On-Duty (OD) Register</button>
+        <button onclick="switchRegisterSubTab('holidayCoff')" id="subTabBtnHolidayCoff" class="btn btn-sm" style="background: transparent; color: var(--text-secondary); border-radius: 8px; font-weight: 700;">Holiday COFF</button>
       </div>
 
       <!-- Period Filter: Current Month vs Whole Year + Month Picker -->
@@ -1827,6 +1828,65 @@
         </div>
       </div>
 
+    </div>
+
+    <!-- SUB-VIEW C: SEPARATE HOLIDAY WORK COMP-OFF REGISTER -->
+    <div id="secHolidayCoffRegister" style="display: none;">
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px;">
+        <div class="card" style="display: flex; align-items: center; gap: 12px;">
+          <div class="action-icon-circle" style="background: #dcfce7; color: #16a34a; width: 42px; height: 42px;">
+            <svg style="width: 20px; height: 20px;"><use href="#icon-award"></use></svg>
+          </div>
+          <div>
+            <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Holiday COFF Earned</div>
+            <div style="font-size: 20px; font-weight: 900; color: #15803d;" id="hCoffKpiEarned">0</div>
+          </div>
+        </div>
+        <div class="card" style="display: flex; align-items: center; gap: 12px;">
+          <div class="action-icon-circle" style="background: #fef3c7; color: #d97706; width: 42px; height: 42px;">
+            <svg style="width: 20px; height: 20px;"><use href="#icon-calendar-check"></use></svg>
+          </div>
+          <div>
+            <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Holiday COFF Availed</div>
+            <div style="font-size: 20px; font-weight: 900; color: #b45309;" id="hCoffKpiUsed">0</div>
+          </div>
+        </div>
+        <div class="card" style="display: flex; align-items: center; gap: 12px;">
+          <div class="action-icon-circle" style="background: #eff6ff; color: #2563eb; width: 42px; height: 42px;">
+            <svg style="width: 20px; height: 20px;"><use href="#icon-lightning"></use></svg>
+          </div>
+          <div>
+            <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Available Balance</div>
+            <div style="font-size: 20px; font-weight: 900; color: var(--primary);" id="hCoffKpiAvail">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="padding: 0; overflow: hidden;">
+        <div style="padding: 14px 18px; border-bottom: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+          <div>
+            <div style="font-weight: 800; font-size: 13px; color: var(--text-main);">HOLIDAY WORK COMP-OFF TRACKER</div>
+            <div style="font-size: 11px; color: var(--text-muted);">Separate from 600m monthly extra-hours Comp-Offs</div>
+          </div>
+          <button onclick="openAddHolidayCoffModal()" class="btn btn-primary btn-sm">+ Work on Holiday</button>
+        </div>
+        <div style="overflow-x: auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Holiday Date</th>
+                <th>Timing &amp; Duration</th>
+                <th>Work Done / Remarks</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="holidayCoffTableBody">
+              <tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 24px;">No Holiday Work COFFs recorded.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
   </section>
@@ -3365,8 +3425,18 @@
     }
     state.token = null;
     state.currentUser = null;
+    state.summary = null;
+    state.workDiary = null;
+    state.days = [];
+    state.yearlyData = null;
+    state.leaveRegister = null;
+    state.odRegister = null;
+    state.calendarEvents = null;
+    state.googleTasks = null;
     localStorage.removeItem('spark_session_token');
     localStorage.removeItem('spark_demo_session');
+    localStorage.removeItem('spark_cal_cache_v1');
+    localStorage.removeItem('spark_gtasks_cache_v1');
     sessionStorage.removeItem('spark_session_token');
     
     setLoggedOutUI();
@@ -4256,22 +4326,122 @@
     state.registerSubTab = subTab;
     const btnLeave = document.getElementById('subTabBtnLeave');
     const btnOD = document.getElementById('subTabBtnOD');
+    const btnHCoff = document.getElementById('subTabBtnHolidayCoff');
     const secLeave = document.getElementById('secLeaveRegister');
     const secOD = document.getElementById('secODRegister');
+    const secHCoff = document.getElementById('secHolidayCoffRegister');
 
-    if (subTab === 'leave') {
-      if (btnLeave) { btnLeave.style.background = 'var(--primary)'; btnLeave.style.color = '#ffffff'; }
-      if (btnOD) { btnOD.style.background = 'transparent'; btnOD.style.color = 'var(--text-secondary)'; }
-      if (secLeave) secLeave.style.display = 'block';
-      if (secOD) secOD.style.display = 'none';
-      renderLeaveRegister();
-    } else {
+    [btnLeave, btnOD, btnHCoff].forEach(b => {
+      if (b) { b.style.background = 'transparent'; b.style.color = 'var(--text-secondary)'; }
+    });
+    if (secLeave) secLeave.style.display = 'none';
+    if (secOD) secOD.style.display = 'none';
+    if (secHCoff) secHCoff.style.display = 'none';
+
+    if (subTab === 'od') {
       if (btnOD) { btnOD.style.background = 'var(--primary)'; btnOD.style.color = '#ffffff'; }
-      if (btnLeave) { btnLeave.style.background = 'transparent'; btnLeave.style.color = 'var(--text-secondary)'; }
-      if (secLeave) secLeave.style.display = 'none';
       if (secOD) secOD.style.display = 'block';
       renderODRegister();
+    } else if (subTab === 'holidayCoff') {
+      if (btnHCoff) { btnHCoff.style.background = 'var(--primary)'; btnHCoff.style.color = '#ffffff'; }
+      if (secHCoff) secHCoff.style.display = 'block';
+      renderHolidayCoffRegister();
+    } else {
+      if (btnLeave) { btnLeave.style.background = 'var(--primary)'; btnLeave.style.color = '#ffffff'; }
+      if (secLeave) secLeave.style.display = 'block';
+      renderLeaveRegister();
     }
+  }
+
+  async function renderHolidayCoffRegister() {
+    const tbody = document.getElementById('holidayCoffTableBody');
+    const pen = state.activePen || (state.currentUser && state.currentUser.pen) || '858575';
+    try {
+      const rows = await sbFetch_(`compoff_ledger?pen=eq.${encodeURIComponent(pen)}&month_key=like.HW_*&order=month_key.desc`);
+      const list = (rows || []).map(r => {
+        const hDate = String(r.month_key || '').replace(/^HW_/, '');
+        const parts = String(r.notes || '').split('|').map(x => x.trim());
+        const timing = (parts[0] || '').replace(/^Worked:\s*/i, '');
+        const remarks = parts[1] || 'Worked on Holiday';
+        const availed = (parts[2] || '').replace(/^Availed:\s*/i, '');
+        const isAvailed = Number(r.compoffs_used) > 0 || !!availed;
+        return { holidayDate: hDate, timing, durationMins: Number(r.extra_earned_mins) || 0, remarks, availedDate: availed, isAvailed };
+      });
+      const earned = list.length;
+      const used = list.filter(x => x.isAvailed).length;
+      const avail = earned - used;
+      const eEl = document.getElementById('hCoffKpiEarned'); if (eEl) eEl.innerText = earned;
+      const uEl = document.getElementById('hCoffKpiUsed'); if (uEl) uEl.innerText = used;
+      const aEl = document.getElementById('hCoffKpiAvail'); if (aEl) aEl.innerText = avail;
+
+      if (!tbody) return;
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 24px;">No Holiday Work COFFs recorded yet. Click <strong>+ Work on Holiday</strong> to log one.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map(hc => `
+        <tr>
+          <td style="font-weight: 800; font-family: monospace;">${hc.holidayDate}</td>
+          <td>${hc.timing || '--'} (${Math.floor(hc.durationMins / 60)}h ${hc.durationMins % 60}m)</td>
+          <td>${hc.remarks}</td>
+          <td>${hc.isAvailed ? `<span class="badge-pill-soft" style="background: #fef3c7; color: #b45309; font-weight: 700;">Availed on ${hc.availedDate}</span>` : `<span class="badge-pill-soft" style="background: #dcfce7; color: #15803d; font-weight: 700;">Available</span>`}</td>
+          <td style="display: flex; gap: 6px;">
+            ${!hc.isAvailed ? `<button onclick="availHolidayCoffPrompt('${hc.holidayDate}', '${encodeURIComponent(hc.timing)}', '${encodeURIComponent(hc.remarks)}', ${hc.durationMins})" class="btn btn-secondary btn-sm">Avail COFF</button>` : ''}
+            <button onclick="deleteHolidayCoffEntry('${hc.holidayDate}')" class="btn btn-secondary btn-sm" style="color: var(--danger);">Delete</button>
+          </td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--danger); padding: 20px;">${err.message || err}</td></tr>`;
+    }
+  }
+
+  async function openAddHolidayCoffModal() {
+    const today = new Date().toISOString().split('T')[0];
+    const hDate = prompt('Enter Holiday Date worked (YYYY-MM-DD):', today);
+    if (!hDate) return;
+    const timing = prompt('Enter In - Out time (e.g. 10:00-17:00):', '10:00-17:00');
+    if (!timing) return;
+    const remarks = prompt('Work done / Remarks:', 'Holiday Duty') || 'Holiday Duty';
+    const [sT, eT] = timing.split('-').map(x => x.trim());
+    const sM = sbTimeToMins_(sT) || 600;
+    const eM = sbTimeToMins_(eT) || 1020;
+    const dur = Math.max(0, Math.round(eM - sM));
+    const pen = state.activePen || (state.currentUser && state.currentUser.pen) || '858575';
+    await sbUpsert_('compoff_ledger', {
+      pen: String(pen),
+      month_key: `HW_${sbNormDateISO_(hDate)}`,
+      extra_earned_mins: dur,
+      compoffs_used: 0,
+      running_balance: 1,
+      compoffs_avail: 1,
+      notes: `Worked: ${timing} | ${remarks}`
+    }, 'pen,month_key');
+    renderHolidayCoffRegister();
+  }
+
+  async function availHolidayCoffPrompt(hDate, encTiming, encRem, durMins) {
+    const today = new Date().toISOString().split('T')[0];
+    const availDate = prompt('Enter Leave Date to avail this Holiday COFF (YYYY-MM-DD):', today);
+    if (!availDate) return;
+    const pen = state.activePen || (state.currentUser && state.currentUser.pen) || '858575';
+    await sbUpsert_('compoff_ledger', {
+      pen: String(pen),
+      month_key: `HW_${hDate}`,
+      extra_earned_mins: durMins,
+      compoffs_used: 1,
+      running_balance: 0,
+      compoffs_avail: 0,
+      notes: `Worked: ${decodeURIComponent(encTiming)} | ${decodeURIComponent(encRem)} | Availed: ${sbNormDateISO_(availDate)}`
+    }, 'pen,month_key');
+    renderHolidayCoffRegister();
+  }
+
+  async function deleteHolidayCoffEntry(hDate) {
+    if (!confirm(`Delete Holiday COFF record for ${hDate}?`)) return;
+    const pen = state.activePen || (state.currentUser && state.currentUser.pen) || '858575';
+    await sbFetch_(`compoff_ledger?pen=eq.${encodeURIComponent(pen)}&month_key=eq.${encodeURIComponent('HW_' + hDate)}`, { method: 'DELETE' });
+    renderHolidayCoffRegister();
   }
 
   function switchRegisterPeriod(period) {
@@ -6688,6 +6858,13 @@
     const container = document.getElementById('calendarEventsContainer');
     if (!container) return;
 
+    const curPen = String(state.activePen || (state.currentUser && state.currentUser.pen) || '858575');
+    if (curPen !== '858575') {
+      state.calendarEvents = [];
+      renderUpcomingCalendarEvents([]);
+      return;
+    }
+
     const calCacheKey = 'spark_cal_cache_v1';
     if (!forceRefresh && !Array.isArray(state.calendarEvents)) {
       try {
@@ -6972,6 +7149,13 @@
   async function loadGoogleTasks(forceRefresh) {
     const tabListEl = document.getElementById('tasksTabList');
     const quickListEl = document.getElementById('quickCombinedList');
+
+    const curPen = String(state.activePen || (state.currentUser && state.currentUser.pen) || '858575');
+    if (curPen !== '858575') {
+      state.googleTasks = [];
+      renderGoogleTasks();
+      return;
+    }
 
     const cacheKey = 'spark_gtasks_cache_v1';
     if (!forceRefresh && !Array.isArray(state.googleTasks)) {
@@ -7883,7 +8067,7 @@
       }
 
       const compOffMap = {};
-      (coffRows || []).forEach(c => { compOffMap[c.month_key] = { extraMins: c.extra_earned_mins, used: c.compoffs_used, balance: c.running_balance, available: c.compoffs_avail, notes: c.notes }; });
+      (coffRows || []).filter(c => !String(c.month_key || '').startsWith('HW_')).forEach(c => { compOffMap[c.month_key] = { extraMins: c.extra_earned_mins, used: c.compoffs_used, balance: c.running_balance, available: c.compoffs_avail, notes: c.notes }; });
 
       const mNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
       const coffLedgerHistory = [], monthStats = [];
