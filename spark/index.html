@@ -3007,6 +3007,12 @@
 
   async function callApi(func, ...args) {
     if (GAS_ONLY_ACTIONS.has(func)) {
+      if (func === 'syncGoogleCalendar') {
+        const pen = String(args[2] || state.activePen || '858575').trim();
+        if (pen !== '858575') {
+          return { ok: true, importedCount: 0, updatedCount: 0, deletedCount: 0, message: 'Google Calendar sync is only enabled for 858575.' };
+        }
+      }
       const res = await callGasApi_(func, ...args);
       if (func === 'syncGoogleCalendar' && res && res.ok) {
         try {
