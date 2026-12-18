@@ -112,6 +112,7 @@
     currentUserEmail: savedSession?.user?.email || "",
     bookingOtpVerified: false,
     otpMode: "login",
+    loginRole: "SuperAdmin",
     loading: false,
     view: "overview",
     learnTab: "all",
@@ -988,25 +989,35 @@
   }
 
   async function sendOtp() {
-    const el = document.getElementById("otp-email");
-    const email = (el ? el.value : state.otpEmail).trim().toLowerCase();
-    state.otpEmail = email;
-    if (!email || !email.includes("@")) {
-      state.otpError = "Please enter a valid work email.";
-      render();
-      return;
+    const isRoleLogin = state.otpMode === "login";
+    let email = "";
+    let role = "";
+
+    if (isRoleLogin) {
+      role = document.getElementById("login-role")?.value || state.loginRole || "SuperAdmin";
+      state.loginRole = role;
+    } else {
+      const el = document.getElementById("otp-email");
+      email = (el ? el.value : state.otpEmail).trim().toLowerCase();
+      state.otpEmail = email;
+      if (!email || !email.includes("@")) {
+        state.otpError = "Please enter a valid work email.";
+        render();
+        return;
+      }
     }
 
     if (IS_LIVE_API) {
       try {
-        const res = await apiCall("requestOtp", { email });
+        const res = await apiCall("requestOtp", isRoleLogin ? { role } : { email });
         state.otpError = "";
+        if (res.email) state.otpEmail = res.email;
         if (res.authMethod === "password") {
           state.otpStep = "password";
           toast("VC Admin detected. Enter your password.");
         } else {
           state.otpStep = "code";
-          toast(`6-digit OTP sent to ${email}.`);
+          toast(`6-digit OTP sent to ${state.otpEmail}.`);
         }
         render();
       } catch (err) {
@@ -1016,9 +1027,19 @@
       return;
     }
 
-    const user = state.users.find(u => u.email === email);
-    if (!user) { state.otpError = "Email is not registered. Please contact VC Admin to register your email."; render(); return; }
+    const user = isRoleLogin
+      ? state.users.find(u => u.role === role && u.status === "Active")
+      : state.users.find(u => u.email === email);
+
+    if (!user) {
+      state.otpError = isRoleLogin
+        ? `No active account found for role: ${role}.`
+        : "Email is not registered. Please contact VC Admin to register your email.";
+      render();
+      return;
+    }
     if (user.status !== "Active") { state.otpError = "Account is Suspended."; render(); return; }
+    state.otpEmail = user.email;
     state.otpError = "";
     if (user.role === "VC Admin") {
       state.otpStep = "password";
@@ -1027,7 +1048,7 @@
     }
     state.otpCode = String(Math.floor(100000 + Math.random() * 900000));
     state.otpStep = "code";
-    queueEmail(email, `Login OTP: ${state.otpCode}`, `Your one-time login code for VC Hall booking Portal is ${state.otpCode}.`);
+    queueEmail(user.email, `Login OTP: ${state.otpCode}`, `Your one-time login code for VC Hall booking Portal is ${state.otpCode}.`);
     render();
   }
 
@@ -2527,18 +2548,21 @@
               <button onclick="VC.closeModals()" class="text-xs px-3 py-1 rounded-full bg-white/20">Close</button>
             </div>
             <div class="p-5 space-y-3.5 text-sm">
-              ${state.otpStep === "email" ? `
-                <p class="text-xs text-[var(--text-muted)]">${isBookingOtp ? "Only onboarded users can book VC slots. Enter your work email to receive a 6-digit OTP." : "Enter your onboarded work email to sign in."}</p>
+              ${state.otpStep === "email" ? (isBookingOtp ? `
+                <p class="text-xs text-[var(--text-muted)]">Only onboarded users can book VC slots. Enter your work email to receive a 6-digit OTP.</p>
                 <input id="otp-email" type="email" value="${escapeHtml(state.otpEmail)}" placeholder="name@organization.org" class="ui-field w-full px-4 py-2.5 rounded-full border" />
-                ${!IS_LIVE_API ? `
-                  <div class="text-xs text-[var(--text-muted)]">
-                    Local test: <button onclick="document.getElementById('otp-email').value='user@enterprise.org'" class="underline">User</button> ·
-                    <button onclick="document.getElementById('otp-email').value='admin@enterprise.org'" class="underline">SuperAdmin</button>
-                  </div>
-                ` : ""}
                 ${state.otpError ? `<div class="text-[#EF4444]">${escapeHtml(state.otpError)}</div>` : ""}
-                <button onclick="VC.sendOtp()" class="w-full grad-cta text-white py-2.5 rounded-full font-semibold">Continue</button>
-              ` : state.otpStep === "password" ? `
+                <button onclick="VC.sendOtp()" class="w-full grad-cta text-white py-2.5 rounded-full font-semibold">Send 6-Digit OTP</button>
+              ` : `
+                <label class="font-semibold block text-[var(--text-main)]">Select Role</label>
+                <select id="login-role" onchange="VC.setLoginRole(this.value)" class="ui-field w-full px-4 py-2.5 rounded-full border">
+                  ${["SuperAdmin", "VC Admin", "Monitoring Admin"].map(r => `<option value="${r}" ${state.loginRole === r ? "selected" : ""}>${r}</option>`).join("")}
+                </select>
+                ${state.otpError ? `<div class="text-[#EF4444]">${escapeHtml(state.otpError)}</div>` : ""}
+                <button onclick="VC.sendOtp()" class="w-full grad-cta text-white py-2.5 rounded-full font-semibold">
+                  ${state.loginRole === "VC Admin" ? "Continue (Password)" : "Send 6-Digit OTP"}
+                </button>
+              `) : state.otpStep === "password" ? `
                 <div class="p-3 rounded-xl bg-[#6366F1]/15 text-xs">VC Admin account: <strong>${escapeHtml(state.otpEmail)}</strong></div>
                 <input id="otp-password" type="password" placeholder="Enter VC Admin Password" class="ui-field w-full px-4 py-2.5 rounded-full border" />
                 ${state.otpError ? `<div class="text-[#EF4444]">${escapeHtml(state.otpError)}</div>` : ""}
@@ -2653,6 +2677,7 @@
     exportHistoryCsv,
     copyInviteMessage,
     openOtpModal(mode = "login") { state.otpMode = mode; state.otpModal = true; state.otpStep = "email"; state.otpError = ""; render(); },
+    setLoginRole(r) { state.loginRole = r; render(); },
     backToEmail() { state.otpStep = "email"; state.otpError = ""; render(); },
     sendOtp,
     verifyOtp,
