@@ -2928,8 +2928,10 @@
       <button type="button" onclick="document.getElementById('aiPromptInput').value='Schedule review meeting tomorrow 11:00 to 12:00 at Conference Hall'" class="btn btn-secondary btn-sm" style="font-size: 11px;">+ Calendar</button>
       <button type="button" onclick="document.getElementById('aiPromptInput').value='Meeting 14:30-15:30 on Agristack. Discussed district rollout, decided to finalize Palakkad data by Friday, Athira to follow up.'" class="btn btn-secondary btn-sm" style="font-size: 11px;">Format MoM</button>
     </div>
-    <textarea id="aiPromptInput" class="form-textarea" rows="4" placeholder="Type command or paste meeting notes..."></textarea>
-    <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px;">
+    <textarea id="aiPromptInput" class="form-textarea" rows="4" placeholder="Type command, paste meeting notes, or tap Speak..."></textarea>
+    <div id="aiVoiceStatus" style="display:none; font-size:11px; color:var(--primary); font-weight:700; margin-top:6px;">🎙️ Listening... speak your command or meeting notes</div>
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px;">
+      <button type="button" onclick="toggleAiVoiceInput()" id="btnAiVoice" class="btn btn-secondary">🎙️ Speak</button>
       <button type="button" onclick="runAiAssist()" id="btnAskGemini" class="btn btn-primary">✨ Ask Gemini</button>
     </div>
     <div id="aiAssistPreview" style="display: none; margin-top: 14px; border-top: 1px solid var(--border-subtle); padding-top: 12px;">
@@ -7434,12 +7436,79 @@
   // MY SPARKS AI ASSISTANT (GEMINI 3.8 FLASH)
   // =========================================================================
   state.pendingAiActions = [];
+  let aiRecognition = null;
+  let aiIsListening = false;
+  let aiLastInputWasVoice = false;
 
   function openAiAssistModal() {
     state.pendingAiActions = [];
+    aiLastInputWasVoice = false;
+    stopAiVoiceInput();
     const prev = document.getElementById('aiAssistPreview');
     if (prev) prev.style.display = 'none';
     openModal('modalAiAssist');
+  }
+
+  function stopAiVoiceInput() {
+    if (aiRecognition && aiIsListening) {
+      try { aiRecognition.stop(); } catch (e) {}
+    }
+    aiIsListening = false;
+    const btn = document.getElementById('btnAiVoice');
+    const st = document.getElementById('aiVoiceStatus');
+    if (btn) btn.innerText = '🎙️ Speak';
+    if (st) st.style.display = 'none';
+  }
+
+  function toggleAiVoiceInput() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      return alert('Voice input is not supported in this browser. Please use Chrome, Edge, or Android Chrome.');
+    }
+    if (aiIsListening) {
+      stopAiVoiceInput();
+      return;
+    }
+    aiRecognition = new SR();
+    aiRecognition.lang = 'en-IN';
+    aiRecognition.interimResults = true;
+    aiRecognition.continuous = false;
+
+    const inputEl = document.getElementById('aiPromptInput');
+    const baseText = (inputEl?.value || '').trim();
+    const btn = document.getElementById('btnAiVoice');
+    const st = document.getElementById('aiVoiceStatus');
+
+    aiIsListening = true;
+    aiLastInputWasVoice = true;
+    if (btn) btn.innerText = '⏹ Stop';
+    if (st) st.style.display = 'block';
+
+    let finalTranscript = '';
+    aiRecognition.onresult = (event) => {
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const t = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalTranscript += t + ' ';
+        else interim += t;
+      }
+      if (inputEl) {
+        const combined = (baseText ? baseText + ' ' : '') + (finalTranscript + interim).trim();
+        inputEl.value = combined;
+      }
+    };
+    aiRecognition.onerror = (e) => {
+      stopAiVoiceInput();
+      if (e.error && e.error !== 'no-speech' && e.error !== 'aborted') {
+        alert('Mic error: ' + e.error);
+      }
+    };
+    aiRecognition.onend = () => {
+      const hadText = Boolean((finalTranscript || '').trim());
+      stopAiVoiceInput();
+      if (hadText) runAiAssist();
+    };
+    try { aiRecognition.start(); } catch (e) { stopAiVoiceInput(); }
   }
 
   async function runAiAssist() {
@@ -7477,6 +7546,15 @@
         }
       }
       if (prev) prev.style.display = 'block';
+      if (aiLastInputWasVoice && res.reply && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(res.reply);
+          u.lang = 'en-IN';
+          window.speechSynthesis.speak(u);
+        } catch (e) {}
+      }
+      aiLastInputWasVoice = false;
     } catch (err) {
       alert('AI error: ' + (err.message || err));
     } finally {
