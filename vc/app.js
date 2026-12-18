@@ -2055,12 +2055,16 @@
   }
 
   function renderLearnView() {
+    const isAdmin = isAdminRole();
+    const isSuper = state.role === "SuperAdmin";
+    const isMonitor = state.isAuthenticated && state.role === "Monitoring Admin";
+
     const guides = [
       {
-        cat: "user", screen: "1. OTP Login & No-Login VC Display", targetView: null, roleBadge: "All Users & Display",
-        summary: "Passwordless sign-in for onboarded staff, plus a public Full-Screen VC Display for lobby/VC room TVs.",
+        cat: "user", screen: "1. OTP Verification & No-Login VC Display", targetView: null, roleBadge: "All Users & Display",
+        summary: "OTP verification for registered users before booking, plus a public Full-Screen VC Display for lobby/VC room TVs.",
         features: [
-          "OTP-Only Login: Enter your onboarded work email to receive a 6-digit code (no passwords).",
+          "Registered Users Only: Only registered/onboarded users can book slots (verified via 6-digit email OTP before submission). Contact VC Admin if not registered.",
           "No-Login VC Display (📺 VC Display / #display): Opens a full-screen schedule board showing Live & Upcoming meetings without requiring login or exposing private meeting links."
         ]
       },
@@ -2069,25 +2073,25 @@
         summary: "At-a-glance status of total sessions, pending requests, today's 1-hour slots, and the monthly calendar.",
         features: [
           "Summary Cards: Total Meetings (All), VC This Year, VC This Month (Studio / Hall / Link Only breakdown), Today's VCs, and Pending Requests.",
-          "Pending Requests Dash Box: Lists pending requests; Users can cancel their own requests, Admins can Review & Confirm or Reject.",
+          "Pending Requests Dash Box: Lists pending requests; Users can cancel their own requests.",
           "Today & Month Calendars: Click any date to inspect 1-hour slots and jump directly to booking open slots (past dates disabled)."
         ]
       },
       {
-        cat: "user", screen: "3. Request Booking / Book VC Hall", targetView: "book", roleBadge: "User / Admin",
+        cat: "user", screen: "3. Request Booking", targetView: "book", roleBadge: "Registered Users",
         summary: "Book one or multiple 1-hour slots with automatic participant capacity and platform validation.",
         features: [
-          "VC Options: Choose Studio VC, Hall VC, or Link Only (only 1 option active simultaneously per slot).",
-          "Multi-Slot & Weekly Recurring: Select multiple 1-hour slots on a date and optionally repeat weekly (up to 4 weeks).",
-          "Participant Rules: 1–50 allows Gmeet, Zoho meet, or Physical meeting; 51–100 allows Gmeet & Zoho meet; 101–250 restricts to Zoho meet only (Max 250).",
+          "VC Options: Choose Studio VC, Hall VC, or Link Only (Link Only is removed when Physical meeting is selected).",
+          "Multi-Slot & Weekly Recurring: Select multiple 1-hour slots on a date and optionally repeat weekly (up to 4 weeks). If another user already requested a slot (Pending), you will be prompted to confirm.",
+          "Participant & Platform Rules: Physical meeting (Up to 50); Gmeet (Up to 100 — no recording or participant list); Zoho meet (Up to 250 — recording & participant list available).",
           "CC / Copy Emails: Add multiple colleague emails to receive a copy of confirmation/rejection notifications."
         ]
       },
       {
-        cat: "user", screen: "4. Meeting History & CSV Export", targetView: "history", roleBadge: "All Roles",
-        summary: "Searchable archive of all VC sessions with strict per-user link privacy and CSV export.",
+        cat: "user", screen: "4. Meeting History, Copy Invite & CSV Export", targetView: "history", roleBadge: "All Roles",
+        summary: "Searchable archive of all VC sessions with strict per-user link privacy, WhatsApp/Email invite copy, and CSV export.",
         features: [
-          "Strict Link Privacy: Standard Users see all meeting subjects & slots, but meeting links are visible ONLY for their own bookings.",
+          "Strict Link Privacy & Copy Invite: Standard Users see meeting links ONLY for their own bookings, with a 📋 Copy Invite button to share via WhatsApp or Email.",
           "Search, Filter & Export: Filter by category, VC option, or status and download a CSV report via ⬇ Export CSV."
         ]
       },
@@ -2110,45 +2114,56 @@
       },
       {
         cat: "admin", screen: "7. User Management (Onboard, Bulk, Edit, Delete)", targetView: "users", roleBadge: "VC Admin & SuperAdmin",
-        summary: "Control who can log in via OTP and manage user roles and status.",
+        summary: "Register users with Section details and manage roles and status.",
         features: [
-          "Single & Bulk Onboarding: Add users individually or paste a CSV/email list to onboard an entire team at once.",
-          "Edit, Suspend & Delete: Update user details/departments, toggle Active/Suspended status, or delete accounts (SuperAdmin manages all roles; VC Admin manages Users)."
+          "Single & Bulk Onboarding: Add users individually or paste a CSV/email list (Name, email@org, Section) to onboard a team at once.",
+          "Edit, Suspend & Delete: Update user details/sections, toggle Active/Suspended status, or delete accounts (SuperAdmin manages all roles; VC Admin manages Users and logs in with default password)."
         ]
       },
       {
-        cat: "admin", screen: "8. Mail Outbox & SuperAdmin Audit Logs", targetView: "mail", roleBadge: "All / SuperAdmin",
-        summary: "Track email notifications (including CC copies) and inspect the SuperAdmin audit trail.",
-        features: [
-          "Mail Outbox: Users see emails addressed or CC'd to them; Admins see all system notifications.",
+        cat: "admin", screen: "8. Mail Outbox" + (isSuper ? " & SuperAdmin Audit Logs" : ""), targetView: "mail", roleBadge: isSuper ? "Admin / SuperAdmin" : "Admin Only",
+        summary: isSuper ? "Track system email notifications (including CC copies) and inspect the SuperAdmin audit trail." : "Track system email notifications sent to hosts and CC recipients.",
+        features: isSuper ? [
+          "Mail Outbox (Admin Only): View all system notifications and CC copies.",
           "Audit Logs (SuperAdmin): Full timestamped log of every booking, approval, rejection, extension, and user change."
+        ] : [
+          "Mail Outbox (Admin Only): View all system notifications and CC copies."
         ]
       }
     ];
 
-    const tabs = [
-      { id: "all", label: "All Screens" },
-      { id: "user", label: "User Guide" },
-      { id: "admin", label: "VC Admin & SuperAdmin" },
-      { id: "monitoring", label: "Monitoring Admin" }
-    ];
-    const shown = state.learnTab === "all" ? guides : guides.filter(g => g.cat === state.learnTab);
+    const roleGuides = guides.filter(g => {
+      if (g.cat === "user") return true;
+      if (g.cat === "monitoring") return isMonitor || isAdmin;
+      if (g.cat === "admin") return isAdmin;
+      return false;
+    });
+
+    const tabs = [{ id: "all", label: isAdmin || isMonitor ? "My Permitted Screens" : "User Guide" }];
+    if (isAdmin || isMonitor) tabs.push({ id: "user", label: "User Screens" });
+    if (isAdmin) tabs.push({ id: "admin", label: "Admin Screens" });
+    if (isAdmin || isMonitor) tabs.push({ id: "monitoring", label: "Monitoring" });
+
+    if (!tabs.some(t => t.id === state.learnTab)) state.learnTab = "all";
+    const shown = state.learnTab === "all" ? roleGuides : roleGuides.filter(g => g.cat === state.learnTab);
 
     return `
       <div class="space-y-6">
         <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl overflow-hidden">
           <div class="grad-banner px-6 py-5 text-white">
-            <h2 class="text-lg font-bold">📖 Learn This Portal — Screen-by-Screen User Manual</h2>
-            <p class="text-sm text-white/90">Complete guide to all features for Standard Users, VC Admins, Monitoring Admins, and SuperAdmins.</p>
+            <h2 class="text-lg font-bold">📖 Learn This Portal — ${isAdmin || isMonitor ? escapeHtml(state.role) + " & User Manual" : "User Manual"}</h2>
+            <p class="text-sm text-white/90">Showing only the screens and features available to your role (${escapeHtml(state.role)}).</p>
           </div>
-          <div class="p-4 sm:p-5 flex flex-wrap gap-2 border-b border-[var(--border-ui)] bg-[var(--bg-subtle)]">
-            ${tabs.map(t => `
-              <button onclick="VC.setLearnTab('${t.id}')"
-                class="px-4 py-2 rounded-full text-sm font-semibold transition ${state.learnTab === t.id ? 'grad-pill text-white shadow-sm' : 'border border-[var(--border-input)] bg-[var(--bg-card)] text-[var(--text-main)] hover:bg-[var(--bg-hover)]'}">
-                ${t.label}
-              </button>
-            `).join("")}
-          </div>
+          ${tabs.length > 1 ? `
+            <div class="p-4 sm:p-5 flex flex-wrap gap-2 border-b border-[var(--border-ui)] bg-[var(--bg-subtle)]">
+              ${tabs.map(t => `
+                <button onclick="VC.setLearnTab('${t.id}')"
+                  class="px-4 py-2 rounded-full text-sm font-semibold transition ${state.learnTab === t.id ? 'grad-pill text-white shadow-sm' : 'border border-[var(--border-input)] bg-[var(--bg-card)] text-[var(--text-main)] hover:bg-[var(--bg-hover)]'}">
+                  ${t.label}
+                </button>
+              `).join("")}
+            </div>
+          ` : ""}
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
