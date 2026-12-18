@@ -6457,6 +6457,48 @@
   }
 
   // MONTHLY PDF DOWNLOAD
+  function buildSupabasePdfHtml_(wd, emp, monthKey) {
+    const [yStr, mStr] = String(monthKey || '').split('-');
+    const mNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const monthName = mNames[(parseInt(mStr, 10) || 1) - 1] || '';
+    const reportTitle = `Workdiary_${String(emp.name || 'Employee').replace(/\s+/g, '_')}_${monthName}_${yStr}`;
+    const stats = wd.stats || {};
+    const diaries = wd.dailyDiaries || [];
+
+    let rowsHtml = '';
+    diaries.forEach(day => {
+      if (day.isHoliday) {
+        rowsHtml += `<tr style="page-break-inside:avoid;"><td style="border:1px solid #000;padding:6px;font-weight:bold;width:100px;">${day.date}<br><span style="font-size:10px;font-weight:normal;">${day.dayName}</span></td><td style="border:1px solid #000;padding:6px;text-align:center;width:110px;">&mdash;</td><td style="border:1px solid #000;padding:6px;font-weight:bold;width:140px;">HOLIDAY</td><td style="border:1px solid #000;padding:6px;">${day.holidayName || 'Official Holiday'}</td><td style="border:1px solid #000;padding:6px;text-align:center;width:75px;">&mdash;</td></tr>`;
+        return;
+      }
+      if (day.isUnpunched || !day.timeline || day.timeline.length === 0) {
+        rowsHtml += `<tr style="page-break-inside:avoid;"><td style="border:1px solid #000;padding:6px;font-weight:bold;width:100px;">${day.date}<br><span style="font-size:10px;font-weight:normal;">${day.dayName}</span></td><td style="border:1px solid #000;padding:6px;text-align:center;width:110px;">&mdash;</td><td style="border:1px solid #000;padding:6px;font-weight:bold;width:140px;">OFFICE CLOSED / OFF</td><td style="border:1px solid #000;padding:6px;">No office attendance recorded</td><td style="border:1px solid #000;padding:6px;text-align:center;width:75px;">&mdash;</td></tr>`;
+        return;
+      }
+      const slotsCount = day.timeline.length;
+      day.timeline.forEach((slot, idx) => {
+        let actLbl = 'ROUTINE OFFICE WORK';
+        if (slot.type === 'MEETING') actLbl = 'MEETING';
+        if (slot.type === 'WORK_TASK' || slot.type === 'CUSTOM_WORK') actLbl = 'WORK TASK';
+        if (slot.type === 'ON_DUTY') actLbl = 'ON DUTY (OD)';
+        if (slot.type === 'LEAVE') actLbl = slot.title ? slot.title.toUpperCase() : 'LEAVE';
+        const subj = slot.type === 'MEETING'
+          ? `<strong>${slot.title}</strong>${slot.description ? ` (${slot.description})` : ''}`
+          : (slot.type === 'WORK_TASK' || slot.type === 'CUSTOM_WORK')
+            ? `<strong>${slot.title}</strong> - ${slot.description || 'Dedicated Task'}`
+            : slot.type === 'ON_DUTY'
+              ? `<strong>ON DUTY (OD)</strong>: ${slot.description || 'Official duty outside office'}`
+              : slot.type === 'LEAVE'
+                ? `<strong>${slot.title}</strong>: ${slot.description || 'Availed Leave'}`
+                : `${slot.title} - Administrative &amp; departmental duties`;
+
+        rowsHtml += `<tr style="page-break-inside:avoid;">${idx === 0 ? `<td rowspan="${slotsCount}" style="border:1px solid #000;padding:6px;vertical-align:top;font-weight:bold;width:100px;">${day.date}<br><span style="font-size:10px;font-weight:normal;">${day.dayName}</span>${day.isExtended ? `<br><span style="font-size:9px;font-weight:bold;">(Till ${day.effectiveEndTime})</span>` : ''}</td>` : ''}<td style="border:1px solid #000;padding:6px;text-align:center;font-family:monospace;font-size:10.5px;width:110px;">${slot.startTime} &ndash; ${slot.endTime}</td><td style="border:1px solid #000;padding:6px;font-weight:${slot.type === 'OFFICE_WORK' ? 'normal' : 'bold'};width:140px;">${actLbl}</td><td style="border:1px solid #000;padding:6px;">${subj}</td><td style="border:1px solid #000;padding:6px;text-align:center;font-weight:bold;width:75px;">${slot.durationFormatted || ''}</td></tr>`;
+      });
+    });
+
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${reportTitle}</title><style>@page{size:A4 portrait;margin:12mm 10mm 15mm 10mm;}body{font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff;font-size:11px;line-height:1.35;margin:0;padding:12px;}.header-title{text-align:center;font-size:17px;font-weight:bold;text-transform:uppercase;margin-bottom:3px;}.header-meta{text-align:center;font-size:11px;margin-bottom:12px;padding-bottom:8px;border-bottom:2px solid #000;}table{width:100%;border-collapse:collapse;margin-bottom:14px;}.kpi-table td{border:1px solid #000;padding:6px 8px;text-align:center;width:20%;}.kpi-val{font-size:14px;font-weight:bold;margin-top:2px;}.kpi-lbl{font-size:9.5px;text-transform:uppercase;}.main-table th{border:1px solid #000;border-bottom:2px solid #000;padding:7px 6px;text-align:left;font-size:10.5px;text-transform:uppercase;}.footer-sig{margin-top:35px;page-break-inside:avoid;width:100%;}.sig-col{width:50%;vertical-align:top;padding:0 25px;}.sig-line{border-top:1px dashed #000;margin-top:45px;padding-top:4px;font-size:11px;text-align:center;}</style></head><body><div class="header-title">MONTHLY WORK DIARY REPORT</div><div class="header-meta">Employee: <strong>${emp.name || 'Employee'}</strong> (PEN: ${emp.pen || ''}) &nbsp;|&nbsp; Designation: <strong>${emp.designation || 'Officer'}</strong> &nbsp;|&nbsp; Period: <strong>${monthName} ${yStr}</strong></div><table class="kpi-table"><tr><td><div class="kpi-lbl">Working Days</div><div class="kpi-val">${stats.workingDaysCount || 0} Days</div><div style="font-size:9px;">Holidays: ${stats.holidaysCount || 0}</div></td><td><div class="kpi-lbl">Total Work Done</div><div class="kpi-val">${stats.totalActualWorkFormatted || '0h 0m'}</div><div style="font-size:9px;">Cap: ${stats.standardCapacityHours || 0} hrs</div></td><td><div class="kpi-lbl">Total Meetings</div><div class="kpi-val">${stats.totalMeetingsCount || 0}</div><div style="font-size:9px;">Time: ${stats.totalMeetingFormatted || '0m'}</div></td><td><div class="kpi-lbl">Meeting Time %</div><div class="kpi-val">${stats.meetingPercentage || '0.0'}%</div><div style="font-size:9px;">Of duty hours</div></td><td><div class="kpi-lbl">Office Works %</div><div class="kpi-val">${stats.officeWorkPercentage || '100.0'}%</div><div style="font-size:9px;">Time: ${stats.totalOfficeWorkFormatted || '0m'}</div></td></tr></table><table class="main-table"><thead><tr><th style="width:100px;">Date &amp; Day</th><th style="text-align:center;width:110px;">Time Window</th><th style="width:140px;">Activity Type</th><th>Subject / Nature of Work</th><th style="text-align:center;width:75px;">Duration</th></tr></thead><tbody>${rowsHtml}</tbody></table><table class="footer-sig"><tr><td class="sig-col"><div class="sig-line"><strong>${emp.name || 'Employee'}</strong><br>Employee Signature</div></td><td class="sig-col"><div class="sig-line"><strong>Supervisor / Controlling Officer</strong><br>Signature &amp; Date</div></td></tr></table></body></html>`;
+  }
+
   async function downloadMonthlyPdf() {
     const btn = document.querySelector('button[onclick="downloadMonthlyPdf()"]');
     const originalHtml = btn ? btn.innerHTML : '';
@@ -6465,34 +6507,26 @@
       btn.innerHTML = `<svg class="spin" style="width: 14px; height: 14px;"><use href="#icon-refresh"></use></svg> <span>Generating...</span>`;
     }
     try {
-      const res = await callApi('apiGenerateMonthlyPdf', state.token, state.activeMonth, state.activePen);
-      if (res && res.url) {
-        window.open(res.url, '_blank');
-      } else if (res && res.base64) {
-        const byteCharacters = atob(res.base64);
-        const byteNumbers = new Array(byteCharacters.length);
-        for (let i = 0; i < byteCharacters.length; i++) {
-          byteNumbers[i] = byteCharacters.charCodeAt(i);
-        }
-        const byteArray = new Uint8Array(byteNumbers);
-        const blob = new Blob([byteArray], { type: 'application/pdf' });
-        const blobUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = res.filename || `WorkDiary_${state.activeMonth}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
-      } else if (res && res.html) {
-        const win = window.open('', '_blank');
-        win.document.write(res.html);
-        win.document.close();
-        win.focus();
-        win.print();
-      } else {
-        alert((res && (res.error || res.message)) ? (res.error || res.message) : 'Could not generate PDF. Please ensure backend is reachable.');
+      const mKey = state.activeMonth || `${state.activeYear}-${state.activeMonthNumber}`;
+      const pen = state.activePen || (state.currentUser && state.currentUser.pen) || '858575';
+      const wd = (state.workDiary && state.workDiary.ok && state.workDiary.selectedMonth === mKey)
+        ? state.workDiary
+        : await sbCallApi_('apiGetWorkDiaryData', state.token, mKey, pen, true);
+      if (!wd || !wd.ok) {
+        alert('Could not load Work Diary data from Supabase for PDF.');
+        return;
       }
+      const emp = (state.summary && state.summary.employee) || state.currentUser || { pen, name: 'Employee', designation: '' };
+      const html = buildSupabasePdfHtml_(wd, emp, mKey);
+      const win = window.open('', '_blank');
+      if (!win) {
+        alert('Please allow pop-ups to view/save the PDF.');
+        return;
+      }
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      setTimeout(() => win.print(), 250);
     } catch (e) {
       alert('PDF generation error: ' + (e.message || e));
     } finally {
