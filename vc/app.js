@@ -82,6 +82,9 @@
   }
 
   function enforceBookingConstraints(formObj) {
+    if (formObj.category === "Physical meeting" && formObj.vcOption === "Link Only") {
+      formObj.vcOption = "Hall VC";
+    }
     const p = Number(formObj.participants) || 0;
     const allowed = getAllowedCategories(p, formObj.vcOption);
     if (allowed.length > 0 && !allowed.includes(formObj.category)) {
@@ -103,10 +106,12 @@
     theme: localStorage.getItem("vc_theme") || CFG.DEFAULT_THEME || "light",
     displayMode: window.location.hash === "#display" || new URLSearchParams(window.location.search).get("display") === "1",
     token: savedSession?.token || "",
-    isAuthenticated: IS_LIVE_API ? Boolean(savedSession?.token) : true,
+    isAuthenticated: Boolean(savedSession?.token),
     role: savedSession?.user?.role || "User",
-    currentUserName: savedSession?.user?.name || "Priya Nair",
-    currentUserEmail: savedSession?.user?.email || "priya.nair@enterprise.org",
+    currentUserName: savedSession?.user?.name || "Guest",
+    currentUserEmail: savedSession?.user?.email || "",
+    bookingOtpVerified: false,
+    otpMode: "login",
     loading: false,
     view: "overview",
     learnTab: "all",
@@ -134,34 +139,20 @@
     pendingSlotConfirmModal: null,
     otpModal: false,
     otpStep: "email",
-    otpEmail: savedSession?.user?.email || (IS_LIVE_API ? "" : "priya.nair@enterprise.org"),
+    otpEmail: savedSession?.user?.email || "",
     otpCode: "",
     otpError: "",
     historyFilter: "All",
     historySearch: "",
     toast: null,
     users: IS_LIVE_API ? [] : [
-      { id: "U-01", name: "Vikram Mehta", email: "vikram.mehta@enterprise.org", dept: "Executive", role: "SuperAdmin", status: "Active" },
-      { id: "U-02", name: "Ananya Rao", email: "ananya.rao@enterprise.org", dept: "AV Operations", role: "VC Admin", status: "Active" },
-      { id: "U-03", name: "Rohan Deshmukh", email: "rohan.d@enterprise.org", dept: "Monitoring", role: "Monitoring Admin", status: "Active" },
-      { id: "U-04", name: "Priya Nair", email: "priya.nair@enterprise.org", dept: "Client Relations", role: "User", status: "Active" },
-      { id: "U-05", name: "Kabir Sharma", email: "kabir.s@enterprise.org", dept: "Comms", role: "User", status: "Active" }
+      { id: "U-01", name: "Portal Admin", email: "admin@enterprise.org", dept: "IT / Admin", role: "SuperAdmin", status: "Active" },
+      { id: "U-02", name: "Standard User", email: "user@enterprise.org", dept: "General", role: "User", status: "Active" }
     ],
-    bookings: IS_LIVE_API ? [] : [
-      { id: "#VC26121801", date: TODAY, startTime: "09:00", endTime: "10:00", title: "Global Client Onboarding", category: "Gmeet", meetLink: "https://meet.google.com/abc-defg-hij", vcOption: "Hall VC", participants: 45, ccEmails: "ananya.rao@enterprise.org", bookedBy: "Priya Nair", email: "priya.nair@enterprise.org", status: "Active", notes: "2 wireless mics", avReady: true, shiftedMins: 0 },
-      { id: "#VC26121802", date: TODAY, startTime: "11:00", endTime: "12:00", title: "Year-End Studio Briefing", category: "Zoho meet", meetLink: "https://meet.zoho.com/studio-q4", vcOption: "Studio VC", participants: 180, ccEmails: "", bookedBy: "Kabir Sharma", email: "kabir.s@enterprise.org", status: "Active", notes: "Townhall stream", avReady: true, isLive: true, shiftedMins: 0 },
-      { id: "#VC26121803", date: TODAY, startTime: "13:00", endTime: "14:00", title: "Vendor Security Review", category: "Physical meeting", meetLink: "", vcOption: "Hall VC", participants: 28, ccEmails: "", bookedBy: "Ananya Rao", email: "ananya.rao@enterprise.org", status: "Active", notes: "Boardroom seating", avReady: false, shiftedMins: 0 },
-      { id: "#VC26121804", date: TODAY, startTime: "15:00", endTime: "16:00", title: "EU Client SteerCo", category: "Gmeet", meetLink: "", vcOption: "Link Only", participants: 60, ccEmails: "", bookedBy: "Priya Nair", email: "priya.nair@enterprise.org", status: "Pending", notes: "Need Gmeet link", avReady: false, shiftedMins: 0 },
-      { id: "#VC26121805", date: TODAY, startTime: "16:00", endTime: "17:00", title: "Media Podcast Prep", category: "Zoho meet", meetLink: "", vcOption: "Studio VC", participants: 140, ccEmails: "", bookedBy: "Kabir Sharma", email: "kabir.s@enterprise.org", status: "Pending", notes: "Admin to enter Zoho link", avReady: false, shiftedMins: 0 },
-      { id: "#VC26122101", date: addDaysISO(TODAY, 3), startTime: "10:00", endTime: "11:00", title: "Board Committee Prep", category: "Physical meeting", meetLink: "", vcOption: "Hall VC", participants: 20, ccEmails: "", bookedBy: "Vikram Mehta", email: "vikram.mehta@enterprise.org", status: "Active", notes: "", avReady: false, shiftedMins: 0 }
-    ],
+    bookings: [],
     displayBookings: [],
-    emails: IS_LIVE_API ? [] : [
-      { ts: "09:05", to: "priya.nair@enterprise.org", cc: "ananya.rao@enterprise.org", subject: "Approved: Global Client Onboarding [Gmeet]", body: "Calendar event created. Gmeet link: https://meet.google.com/abc-defg-hij." }
-    ],
-    auditLogs: IS_LIVE_API ? [] : [
-      { ts: `${TODAY} 09:05`, actor: "ananya.rao@enterprise.org", role: "VC Admin", action: "BOOK_CONFIRM", target: "#VC26121801", detail: "Approved Gmeet (Hall VC, 45 pax)" }
-    ],
+    emails: [],
+    auditLogs: [],
     priorYearBaseCount: 0,
     priorAllTimeBaseCount: 0
   };
@@ -225,7 +216,12 @@
 
   function signOut(showToast = true) {
     state.token = "";
-    state.isAuthenticated = !IS_LIVE_API;
+    state.isAuthenticated = false;
+    state.bookingOtpVerified = false;
+    state.role = "User";
+    state.currentUserName = "Guest";
+    state.currentUserEmail = "";
+    state.view = "overview";
     localStorage.removeItem("vc_portal_session");
     if (showToast) toast("Signed out.");
     render();
@@ -420,6 +416,18 @@
       }
     }
     state.pendingSlotConfirmModal = null;
+
+    // Ask User for OTP before booking, but NOT Admin (Admin already logged in via OTP)
+    if (!isAdminRole() && !state.bookingOtpVerified) {
+      state.otpMode = "booking";
+      state.otpStep = "email";
+      state.otpEmail = state.currentUserEmail || "";
+      state.otpError = "";
+      state.otpModal = true;
+      render();
+      return;
+    }
+
     const ccEmails = parseCcList(f.ccEmails).join(", ");
 
     if (IS_LIVE_API) {
@@ -991,10 +999,15 @@
 
     if (IS_LIVE_API) {
       try {
-        await apiCall("requestOtp", { email });
+        const res = await apiCall("requestOtp", { email });
         state.otpError = "";
-        state.otpStep = "code";
-        toast(`6-digit OTP sent to ${email}.`);
+        if (res.authMethod === "password") {
+          state.otpStep = "password";
+          toast("VC Admin detected. Enter your password.");
+        } else {
+          state.otpStep = "code";
+          toast(`6-digit OTP sent to ${email}.`);
+        }
         render();
       } catch (err) {
         state.otpError = err.message;
@@ -1004,20 +1017,27 @@
     }
 
     const user = state.users.find(u => u.email === email);
-    if (!user) { state.otpError = "Email not onboarded by Admin."; render(); return; }
+    if (!user) { state.otpError = "Email is not registered. Please contact VC Admin to register your email."; render(); return; }
     if (user.status !== "Active") { state.otpError = "Account is Suspended."; render(); return; }
     state.otpError = "";
+    if (user.role === "VC Admin") {
+      state.otpStep = "password";
+      render();
+      return;
+    }
     state.otpCode = String(Math.floor(100000 + Math.random() * 900000));
     state.otpStep = "code";
     queueEmail(email, `Login OTP: ${state.otpCode}`, `Your one-time login code for VC Hall booking Portal is ${state.otpCode}.`);
     render();
   }
 
-  async function verifyOtp() {
-    const entered = (document.getElementById("otp-code")?.value || "").trim();
+  async function verifyPassword() {
+    const password = (document.getElementById("otp-password")?.value || "");
+    if (!password) { state.otpError = "Please enter VC Admin password."; render(); return; }
     if (IS_LIVE_API) {
       try {
-        const res = await apiCall("verifyOtp", { email: state.otpEmail, otp: entered });
+        const res = await apiCall("verifyPassword", { email: state.otpEmail, password });
+        const wasBooking = state.otpMode === "booking";
         state.token = res.token;
         state.isAuthenticated = true;
         state.role = res.user.role;
@@ -1028,7 +1048,55 @@
         state.otpError = "";
         localStorage.setItem("vc_portal_session", JSON.stringify({ token: res.token, user: res.user }));
         await loadBootstrap();
-        toast(`Signed in as ${res.user.name} (${res.user.role})`);
+        if (wasBooking) {
+          state.bookingOtpVerified = true;
+          await submitBookingRequest(null, true);
+        } else {
+          toast(`Signed in as ${res.user.name} (${res.user.role})`);
+        }
+      } catch (err) {
+        state.otpError = err.message;
+        render();
+      }
+      return;
+    }
+
+    if (password !== "VCAdmin@2026") { state.otpError = "Incorrect VC Admin password."; render(); return; }
+    const user = state.users.find(u => u.email === state.otpEmail);
+    state.otpModal = false;
+    state.otpStep = "email";
+    if (user) {
+      state.isAuthenticated = true;
+      state.role = user.role;
+      state.currentUserName = user.name;
+      state.currentUserEmail = user.email;
+      toast(`Signed in as ${user.name} (${user.role})`);
+    }
+    render();
+  }
+
+  async function verifyOtp() {
+    const entered = (document.getElementById("otp-code")?.value || "").trim();
+    if (IS_LIVE_API) {
+      try {
+        const res = await apiCall("verifyOtp", { email: state.otpEmail, otp: entered });
+        const wasBooking = state.otpMode === "booking";
+        state.token = res.token;
+        state.isAuthenticated = true;
+        state.role = res.user.role;
+        state.currentUserName = res.user.name;
+        state.currentUserEmail = res.user.email;
+        state.otpModal = false;
+        state.otpStep = "email";
+        state.otpError = "";
+        localStorage.setItem("vc_portal_session", JSON.stringify({ token: res.token, user: res.user }));
+        await loadBootstrap();
+        if (wasBooking) {
+          state.bookingOtpVerified = true;
+          await submitBookingRequest(null, true);
+        } else {
+          toast(`Signed in as ${res.user.name} (${res.user.role})`);
+        }
       } catch (err) {
         state.otpError = err.message;
         render();
@@ -1038,12 +1106,19 @@
 
     if (entered !== state.otpCode) { state.otpError = "Incorrect OTP. Please retry."; render(); return; }
     const user = state.users.find(u => u.email === state.otpEmail);
+    const wasBooking = state.otpMode === "booking";
     state.otpModal = false;
     state.otpStep = "email";
     if (user) {
-      switchRole(user.role);
+      state.isAuthenticated = true;
+      state.role = user.role;
       state.currentUserName = user.name;
       state.currentUserEmail = user.email;
+      if (wasBooking) {
+        state.bookingOtpVerified = true;
+        await submitBookingRequest(null, true);
+        return;
+      }
       toast(`Signed in as ${user.name} (${user.role})`);
     }
     render();
@@ -1117,6 +1192,27 @@
     return `<span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${styles[status] || 'bg-slate-500 text-white'}">${escapeHtml(status)}</span>`;
   }
 
+  function formatShareInvite(b) {
+    return [
+      `Meeting: ${b.title}`,
+      `Date: ${formatDateDMY(b.date)}`,
+      `Time: ${format12h(b.startTime)} – ${format12h(b.endTime)}`,
+      `Mode: ${b.vcOption} (${b.category})`,
+      b.meetLink ? `Join Link: ${b.meetLink}` : `Venue: VC Hall (In-Person)`
+    ].join("\n");
+  }
+
+  function copyInviteMessage(id) {
+    const b = state.bookings.find(x => x.id === id);
+    if (!b) return;
+    const text = formatShareInvite(b);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast("Invite message copied for WhatsApp / Email!")).catch(() => toast("Copy failed; select text manually.", "error"));
+    } else {
+      toast("Clipboard unavailable in this browser.", "error");
+    }
+  }
+
   function renderLinkDisplay(b) {
     if (b.category === "Physical meeting") return "";
     if (b.status !== "Active" && b.status !== "Completed") return "";
@@ -1124,7 +1220,14 @@
       return `<div class="text-xs text-[var(--text-muted)] mt-0.5">🔒 Meeting link visible to host only</div>`;
     }
     if (!b.meetLink) return "";
-    return `<div class="text-xs text-[var(--text-id)] truncate font-medium mt-0.5">${escapeHtml(b.meetLink)}</div>`;
+    return `
+      <div class="flex flex-wrap items-center gap-2 mt-0.5">
+        <span class="text-xs text-[var(--text-id)] truncate font-medium">${escapeHtml(b.meetLink)}</span>
+        <button type="button" onclick="VC.copyInviteMessage('${b.id}')" class="px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[#009AA8]/40 text-[var(--text-id)] hover:bg-[var(--bg-hover)]">
+          📋 Copy Invite
+        </button>
+      </div>
+    `;
   }
 
   function renderLoginScreen() {
@@ -1208,17 +1311,14 @@
               class="px-3 py-1.5 rounded-full text-sm font-medium border border-[var(--border-input)] bg-[var(--bg-card)] text-[var(--text-main)] hover:opacity-90">
               ${state.theme === "dark" ? "☀ Light" : "🌙 Dark"}
             </button>
-            ${IS_LIVE_API ? `
+            ${state.isAuthenticated ? `
               <button onclick="VC.signOut()" class="px-3.5 py-1.5 rounded-full text-sm font-semibold border border-[var(--border-input)] bg-[var(--bg-card)] text-[var(--text-main)]">
                 Sign Out
               </button>
             ` : `
-              <select aria-label="Preview Role" onchange="VC.switchRole(this.value)" class="ui-field px-3 py-1.5 rounded-full text-sm border">
-                ${["User", "VC Admin", "Monitoring Admin", "SuperAdmin"].map(r => `<option ${state.role === r ? "selected" : ""}>${r}</option>`).join("")}
-              </select>
-              <button onclick="VC.openOtpModal()" title="Test OTP Login"
-                class="px-3.5 h-9 rounded-full bg-[var(--bg-card)] border border-[var(--border-input)] flex items-center justify-center text-sm font-semibold text-[#5B6DF6] hover:opacity-90">
-                OTP
+              <button onclick="VC.openOtpModal('login')" title="Login (OTP / VC Admin Password)"
+                class="px-4 py-1.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-input)] flex items-center justify-center text-sm font-semibold text-[#5B6DF6] hover:opacity-90">
+                🔑 Login
               </button>
             `}
           </div>
@@ -1239,13 +1339,15 @@
       items.push({ id: "approvals", label: `Approvals (${pendingCount})`, icon: "✓" });
       items.push({ id: "users", label: "Onboard Users", icon: "👥" });
     }
-    if (state.role !== "User") {
+    if (state.isAuthenticated && state.role !== "User") {
       items.push({ id: "monitoring", label: "Live & AV Monitor", icon: "📡" });
     }
     if (state.role === "SuperAdmin") {
       items.push({ id: "audit", label: `Audit Logs (${state.auditLogs.length})`, icon: "🛡" });
     }
-    items.push({ id: "mail", label: `Mail Outbox (${mailCount})`, icon: "✉" });
+    if (isAdminRole()) {
+      items.push({ id: "mail", label: `Mail Outbox (${mailCount})`, icon: "✉" });
+    }
     items.push({ id: "learn", label: "Learn This Portal", icon: "📖" });
 
     return `
@@ -1534,11 +1636,19 @@
           </div>
 
           <form onsubmit="VC.submitBookingRequest(event)" class="p-6 sm:p-7 space-y-6">
+            ${!isAdminRole() ? `
+              <div class="p-4 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/40 text-sm text-[var(--text-main)] flex items-start gap-3">
+                <span class="text-base shrink-0">🔒</span>
+                <div>
+                  <strong>Registered Users Only:</strong> Only registered/onboarded users can book VC slots (verified via 6-digit email OTP before submission). If you are not registered, please contact <strong>VC Admin</strong>.
+                </div>
+              </div>
+            ` : ""}
             <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
               <div>
                 <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">VC Option <span class="text-[#EF4444]">*</span></label>
                 <select onchange="VC.setBookField('vcOption', this.value, true)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border">
-                  ${VC_OPTIONS.map(opt => `<option ${f.vcOption === opt ? "selected" : ""}>${opt}</option>`).join("")}
+                  ${(f.category === "Physical meeting" ? VC_OPTIONS.filter(o => o !== "Link Only") : VC_OPTIONS).map(opt => `<option ${f.vcOption === opt ? "selected" : ""}>${opt}</option>`).join("")}
                 </select>
               </div>
               <div>
@@ -1552,13 +1662,23 @@
               </div>
               <div>
                 <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">Meeting Category <span class="text-[#EF4444]">*</span></label>
-                <select onchange="VC.setBookField('category', this.value)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" ${isOverMax ? "disabled" : ""}>
-                  <option value="Gmeet" ${f.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet ${isGmeetBlocked ? "(≤100 only)" : ""}</option>
+                <select onchange="VC.setBookField('category', this.value, true)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" ${isOverMax ? "disabled" : ""}>
+                  <option value="Gmeet" ${f.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet (Up to 100)</option>
                   <option value="Zoho meet" ${f.category === "Zoho meet" ? "selected" : ""}>Zoho meet (Up to 250)</option>
-                  <option value="Physical meeting" ${f.category === "Physical meeting" ? "selected" : ""} ${isPhysicalBlocked ? "disabled" : ""}>Physical meeting ${isPhysicalBlocked ? "(Max 50 / Non-Link)" : ""}</option>
+                  <option value="Physical meeting" ${f.category === "Physical meeting" ? "selected" : ""} ${isPhysicalBlocked ? "disabled" : ""}>Physical meeting ${isPhysicalBlocked ? "(Max 50 / Non-Link)" : "(Up to 50)"}</option>
                 </select>
               </div>
             </div>
+
+            ${f.category === "Gmeet" && !isOverMax ? `
+              <div class="p-3.5 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/40 text-sm text-[var(--text-main)]">
+                <strong>Gmeet (Up to 100):</strong> Recording and participant list are <strong>not available</strong> in Gmeet. For recording or participant list, choose <strong>Zoho meet</strong>.
+              </div>
+            ` : f.category === "Zoho meet" && !isOverMax ? `
+              <div class="p-3.5 rounded-xl bg-[#009AA8]/10 border border-[#009AA8]/35 text-sm text-[var(--text-main)]">
+                <strong>Zoho meet (Up to 250):</strong> Recording and participant list are <strong>available</strong>.
+              </div>
+            ` : ""}
 
             ${p > 100 && p <= 250 ? `
               <div class="p-3.5 rounded-xl bg-[#6366F1]/10 border border-[#6366F1]/35 text-sm text-[var(--text-main)]">
@@ -1776,7 +1896,7 @@
             <p class="text-sm text-[var(--text-muted)]">Only onboarded emails can sign in via OTP.</p>
             <input name="name" placeholder="Full Name" required class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" />
             <input name="email" type="email" placeholder="Work Email" required class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" />
-            <input name="dept" placeholder="Department" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" />
+            <input name="dept" placeholder="Section" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" />
             <select name="role" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border">
               <option value="User">User</option>
               ${canAssignAdmin ? `<option value="VC Admin">VC Admin</option><option value="Monitoring Admin">Monitoring Admin</option><option value="SuperAdmin">SuperAdmin</option>` : ""}
@@ -1786,7 +1906,7 @@
 
           <form onsubmit="VC.bulkOnboardUsers(event)" class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl p-5 space-y-3.5">
             <h3 class="text-base font-bold text-[var(--text-main)]">Bulk Onboard (CSV / Emails)</h3>
-            <p class="text-xs text-[var(--text-muted)]">One per line: <span class="font-mono">Name, email@org, Dept</span> or <span class="font-mono">email@org</span></p>
+            <p class="text-xs text-[var(--text-muted)]">One per line: <span class="font-mono">Name, email@org, Section</span> or <span class="font-mono">email@org</span></p>
             <textarea rows="4" oninput="VC.setBulkUsersText(this.value)" placeholder="Asha Menon, asha.m@enterprise.org, Finance&#10;dev.kapoor@enterprise.org"
               class="ui-field w-full p-3.5 rounded-xl text-xs border font-mono">${escapeHtml(state.bulkUsersText)}</textarea>
             <button type="submit" class="w-full px-4 py-2.5 rounded-full text-sm font-semibold border border-[#5B6DF6] text-[#5B6DF6] hover:bg-[#5B6DF6] hover:text-white transition">
@@ -1798,7 +1918,7 @@
         <div class="lg:col-span-2 bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl p-5 overflow-x-auto">
           <h3 class="text-base font-bold text-[var(--text-main)] mb-4">Onboarded Users (${state.users.length})</h3>
           <table class="w-full text-left border-collapse text-sm">
-            <thead><tr class="teal-header text-white"><th class="py-2.5 px-4">Name</th><th class="py-2.5 px-4">Email</th><th class="py-2.5 px-4">Dept</th><th class="py-2.5 px-4">Role</th><th class="py-2.5 px-4">Status</th><th class="py-2.5 px-4">Actions</th></tr></thead>
+            <thead><tr class="teal-header text-white"><th class="py-2.5 px-4">Name</th><th class="py-2.5 px-4">Email</th><th class="py-2.5 px-4">Section</th><th class="py-2.5 px-4">Role</th><th class="py-2.5 px-4">Status</th><th class="py-2.5 px-4">Actions</th></tr></thead>
             <tbody class="divide-y divide-[var(--border-ui)]">
               ${state.users.map(u => {
                 const canManage = canManageTargetUser(u);
@@ -2177,7 +2297,7 @@
                 <div>
                   <label class="font-medium block mb-1">VC Option</label>
                   <select onchange="VC.setApproveField('vcOption', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
-                    ${VC_OPTIONS.map(opt => `<option ${m.vcOption === opt ? "selected" : ""}>${opt}</option>`).join("")}
+                    ${(m.category === "Physical meeting" ? VC_OPTIONS.filter(o => o !== "Link Only") : VC_OPTIONS).map(opt => `<option ${m.vcOption === opt ? "selected" : ""}>${opt}</option>`).join("")}
                   </select>
                 </div>
                 <div>
@@ -2186,7 +2306,7 @@
                 </div>
                 <div>
                   <label class="font-medium block mb-1">Category</label>
-                  <select onchange="VC.setApproveField('category', this.value)" class="ui-field w-full px-3 py-2 rounded-full border">
+                  <select onchange="VC.setApproveField('category', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
                     <option value="Gmeet" ${m.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet</option>
                     <option value="Zoho meet" ${m.category === "Zoho meet" ? "selected" : ""}>Zoho meet</option>
                     <option value="Physical meeting" ${m.category === "Physical meeting" ? "selected" : ""} ${isPhysicalBlocked ? "disabled" : ""}>Physical meeting</option>
@@ -2324,7 +2444,7 @@
                 <input type="email" required value="${escapeHtml(u.email)}" oninput="VC.setEditUserSilent('email', this.value)" class="ui-field w-full px-4 py-2 rounded-full border" />
               </div>
               <div>
-                <label class="font-medium block mb-1">Department</label>
+                <label class="font-medium block mb-1">Section</label>
                 <input type="text" value="${escapeHtml(u.dept)}" oninput="VC.setEditUserSilent('dept', this.value)" class="ui-field w-full px-4 py-2 rounded-full border" />
               </div>
               <div class="grid grid-cols-2 gap-3">
@@ -2397,29 +2517,43 @@
       `;
     }
 
-    if (state.otpModal && !IS_LIVE_API) {
+    if (state.otpModal) {
+      const isBookingOtp = state.otpMode === "booking";
       html += `
         <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
           <div class="w-full max-w-sm bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl overflow-hidden shadow-xl border border-[var(--border-ui)]">
             <div class="grad-banner px-5 py-4 text-white flex items-center justify-between">
-              <h3 class="text-base font-bold">OTP-Only Login</h3>
+              <h3 class="text-base font-bold">${isBookingOtp ? "Verify OTP Before Booking" : "OTP Login"}</h3>
               <button onclick="VC.closeModals()" class="text-xs px-3 py-1 rounded-full bg-white/20">Close</button>
             </div>
             <div class="p-5 space-y-3.5 text-sm">
               ${state.otpStep === "email" ? `
-                <input id="otp-email" type="email" value="${escapeHtml(state.otpEmail)}" class="ui-field w-full px-4 py-2.5 rounded-full border" />
-                <div class="text-xs text-[var(--text-muted)]">
-                  Try: <button onclick="document.getElementById('otp-email').value='priya.nair@enterprise.org'" class="underline">User</button> ·
-                  <button onclick="document.getElementById('otp-email').value='ananya.rao@enterprise.org'" class="underline">VC Admin</button> ·
-                  <button onclick="document.getElementById('otp-email').value='unknown@enterprise.org'" class="underline text-[#EF4444]">Unlisted</button>
-                </div>
+                <p class="text-xs text-[var(--text-muted)]">${isBookingOtp ? "Only onboarded users can book VC slots. Enter your work email to receive a 6-digit OTP." : "Enter your onboarded work email to sign in."}</p>
+                <input id="otp-email" type="email" value="${escapeHtml(state.otpEmail)}" placeholder="name@organization.org" class="ui-field w-full px-4 py-2.5 rounded-full border" />
+                ${!IS_LIVE_API ? `
+                  <div class="text-xs text-[var(--text-muted)]">
+                    Local test: <button onclick="document.getElementById('otp-email').value='user@enterprise.org'" class="underline">User</button> ·
+                    <button onclick="document.getElementById('otp-email').value='admin@enterprise.org'" class="underline">SuperAdmin</button>
+                  </div>
+                ` : ""}
                 ${state.otpError ? `<div class="text-[#EF4444]">${escapeHtml(state.otpError)}</div>` : ""}
-                <button onclick="VC.sendOtp()" class="w-full grad-cta text-white py-2.5 rounded-full font-semibold">Send 6-Digit OTP</button>
+                <button onclick="VC.sendOtp()" class="w-full grad-cta text-white py-2.5 rounded-full font-semibold">Continue</button>
+              ` : state.otpStep === "password" ? `
+                <div class="p-3 rounded-xl bg-[#6366F1]/15 text-xs">VC Admin account: <strong>${escapeHtml(state.otpEmail)}</strong></div>
+                <input id="otp-password" type="password" placeholder="Enter VC Admin Password" class="ui-field w-full px-4 py-2.5 rounded-full border" />
+                ${state.otpError ? `<div class="text-[#EF4444]">${escapeHtml(state.otpError)}</div>` : ""}
+                <div class="flex gap-2">
+                  <button onclick="VC.backToEmail()" class="px-4 py-2.5 rounded-full border border-[var(--border-input)]">Back</button>
+                  <button onclick="VC.verifyPassword()" class="flex-1 grad-cta text-white py-2.5 rounded-full font-semibold">Sign In</button>
+                </div>
               ` : `
-                <div class="p-3 rounded-xl bg-[#6366F1]/15">Demo OTP sent: <strong class="font-mono">${escapeHtml(state.otpCode)}</strong></div>
+                ${!IS_LIVE_API ? `<div class="p-3 rounded-xl bg-[#6366F1]/15">Local test OTP: <strong class="font-mono">${escapeHtml(state.otpCode)}</strong></div>` : `<div class="p-3 rounded-xl bg-[#6366F1]/15">Enter the 6-digit OTP sent to <strong>${escapeHtml(state.otpEmail)}</strong>.</div>`}
                 <input id="otp-code" type="text" maxlength="6" placeholder="Enter 6-digit OTP" class="ui-field w-full px-4 py-2.5 rounded-full font-mono tracking-widest border" />
                 ${state.otpError ? `<div class="text-[#EF4444]">${escapeHtml(state.otpError)}</div>` : ""}
-                <button onclick="VC.verifyOtp()" class="w-full grad-cta text-white py-2.5 rounded-full font-semibold">Verify & Sign In</button>
+                <div class="flex gap-2">
+                  <button onclick="VC.backToEmail()" class="px-4 py-2.5 rounded-full border border-[var(--border-input)]">Back</button>
+                  <button onclick="VC.verifyOtp()" class="flex-1 grad-cta text-white py-2.5 rounded-full font-semibold">${isBookingOtp ? "Verify & Submit Booking" : "Verify & Sign In"}</button>
+                </div>
               `}
             </div>
           </div>
@@ -2441,10 +2575,8 @@
       return;
     }
 
-    if (IS_LIVE_API && !state.isAuthenticated) {
-      app.innerHTML = renderLoginScreen();
-      return;
-    }
+    if (!isAdminRole() && ["approvals", "users", "mail", "audit"].includes(state.view)) state.view = "overview";
+    if ((!state.isAuthenticated || state.role === "User") && state.view === "monitoring") state.view = "overview";
 
     let page = "";
     if (state.view === "overview") page = renderOverview();
@@ -2519,10 +2651,12 @@
     setHistorySearch(v) { state.historySearch = v; render(); },
     setHistoryFilter(v) { state.historyFilter = v; render(); },
     exportHistoryCsv,
-    openOtpModal() { state.otpModal = true; state.otpStep = "email"; state.otpError = ""; render(); },
+    copyInviteMessage,
+    openOtpModal(mode = "login") { state.otpMode = mode; state.otpModal = true; state.otpStep = "email"; state.otpError = ""; render(); },
     backToEmail() { state.otpStep = "email"; state.otpError = ""; render(); },
     sendOtp,
     verifyOtp,
+    verifyPassword,
     closeModals() {
       state.approveModal = null;
       state.rejectModal = null;
@@ -2537,7 +2671,15 @@
 
   render();
   if (IS_LIVE_API) {
-    if (state.displayMode) loadPublicDisplay();
-    else if (state.token) loadBootstrap();
+    if (state.displayMode || !state.token) {
+      loadPublicDisplay().then(() => {
+        if (!state.token && state.displayBookings.length > 0) {
+          state.bookings = state.displayBookings;
+          render();
+        }
+      });
+    } else if (state.token) {
+      loadBootstrap();
+    }
   }
 })();
