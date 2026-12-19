@@ -8,7 +8,18 @@
     "09:00", "10:00", "11:00", "12:00", "13:00",
     "14:00", "15:00", "16:00", "17:00", "18:00"
   ];
-  const VC_OPTIONS = ["Studio VC", "Hall VC", "Link Only"];
+  const VC_OPTIONS = [
+    "Physical meeting",
+    "Studio + Link",
+    "Hall VC + Link",
+    "Link Only",
+    "Client Link + Studio",
+    "Client Link + Hall VC"
+  ];
+
+  function isClientLinkOption(vcOption) {
+    return String(vcOption || "").startsWith("Client Link");
+  }
 
   function getTodayISO() {
     const now = new Date();
@@ -73,22 +84,29 @@
     return `https://meet.google.com/${seg(3)}-${seg(4)}-${seg(3)}`;
   }
 
-  function getAllowedCategories(participants, vcOption) {
-    const p = Number(participants) || 0;
-    if (p > 250) return [];
-    if (p > 100) return ["Zoho meet"];
-    if (p > 50 || vcOption === "Link Only") return ["Gmeet", "Zoho meet"];
-    return ["Gmeet", "Zoho meet", "Physical meeting"];
-  }
-
   function enforceBookingConstraints(formObj) {
-    if (formObj.category === "Physical meeting" && formObj.vcOption === "Link Only") {
-      formObj.vcOption = "Hall VC";
-    }
     const p = Number(formObj.participants) || 0;
-    const allowed = getAllowedCategories(p, formObj.vcOption);
-    if (allowed.length > 0 && !allowed.includes(formObj.category)) {
-      formObj.category = allowed[0];
+    if (!VC_OPTIONS.includes(formObj.vcOption)) {
+      formObj.vcOption = formObj.category === "Physical meeting" ? "Physical meeting" : "Hall VC + Link";
+    }
+    if (formObj.vcOption === "Physical meeting") {
+      if (p > 50) {
+        formObj.vcOption = "Hall VC + Link";
+        formObj.category = p > 100 ? "Zoho meet" : "Gmeet";
+      } else {
+        formObj.category = "Physical meeting";
+      }
+      return;
+    }
+    if (isClientLinkOption(formObj.vcOption)) {
+      formObj.category = "Client Link";
+      return;
+    }
+    if (formObj.category === "Physical meeting" || !["Gmeet", "Zoho meet"].includes(formObj.category)) {
+      formObj.category = "Gmeet";
+    }
+    if (p > 100 && p <= 250) {
+      formObj.category = "Zoho meet";
     }
   }
 
@@ -123,9 +141,10 @@
     bookForm: {
       date: TODAY,
       selectedSlots: ["14:00"],
-      vcOption: "Hall VC",
+      vcOption: "Hall VC + Link",
       category: "Gmeet",
       participants: 25,
+      clientLink: "",
       repeatWeeks: 1,
       ccEmails: "",
       title: "",
@@ -137,6 +156,7 @@
     extendModal: null,
     editUserModal: null,
     deleteUserModal: null,
+    linkModal: null,
     pendingSlotConfirmModal: null,
     otpModal: false,
     otpStep: "email",
@@ -384,7 +404,7 @@
       toast("Physical meeting limit is 50 participants.", "error");
       return;
     }
-    if (participants > 100 && f.category !== "Zoho meet") {
+    if (participants > 100 && !isClientLinkOption(f.vcOption) && f.category !== "Zoho meet") {
       toast("For 101–250 participants, only Zoho meet is available.", "error");
       return;
     }
@@ -437,9 +457,10 @@
           date: f.date,
           slots: f.selectedSlots,
           repeatWeeks: weeks,
-          vcOption: f.vcOption,
+          vcOption: f.category === "Physical meeting" ? "Physical" : f.vcOption,
           category: f.category,
           participants,
+          clientLink: isClientLinkOption(f.vcOption) ? (f.clientLink || "").trim() : "",
           ccEmails,
           title: f.title.trim(),
           notes: f.notes.trim()
@@ -448,6 +469,7 @@
         toast(res.message || "Booking submitted.");
         f.title = "";
         f.notes = "";
+        f.clientLink = "";
         f.ccEmails = "";
         f.repeatWeeks = 1;
         f.selectedSlots = [];
@@ -463,6 +485,8 @@
     const targetDates = Array.from({ length: weeks }, (_, i) => addDaysISO(f.date, i * 7));
     const createdIds = [];
     let skippedConflicts = 0;
+    const effVcOption = f.category === "Physical meeting" ? "Physical" : f.vcOption;
+    const effClientLink = isClientLinkOption(effVcOption) ? (f.clientLink || "").trim() : "";
 
     targetDates.forEach((dStr) => {
       f.selectedSlots.forEach((slot) => {
@@ -474,29 +498,29 @@
         const id = `#VC${dStr.replace(/-/g, "").slice(2)}${String(state.bookings.length + 1).padStart(2, "0")}`;
         createdIds.push(id);
 
-        if (isAdminRole() && f.category !== "Zoho meet") {
-          const meetLink = f.category === "Gmeet" ? randomMeetCode() : "";
+        if (isAdminRole() && (f.category !== "Zoho meet" || isClientLinkOption(effVcOption))) {
+          const meetLink = effClientLink || (f.category === "Gmeet" && !isClientLinkOption(effVcOption) ? randomMeetCode() : "");
           state.bookings.unshift({
             id, date: dStr, startTime: slot, endTime, title: f.title.trim(),
-            category: f.category, meetLink, vcOption: f.vcOption, participants, ccEmails,
+            category: f.category, meetLink, vcOption: effVcOption, participants, ccEmails,
             bookedBy: state.currentUserName, email: state.currentUserEmail, status: "Active", notes: f.notes.trim(), avReady: false, shiftedMins: 0
           });
           queueEmail(
             state.currentUserEmail,
             `Confirmed: ${f.title.trim()} [${f.category}]`,
             meetLink
-              ? `Calendar event + Gmeet created: ${meetLink} (${formatDateDMY(dStr)} ${format12h(slot)})`
-              : `Allotted ${f.vcOption} (${participants} participants) on ${formatDateDMY(dStr)} ${format12h(slot)}.`,
+              ? `Confirmed ${effVcOption} (${formatDateDMY(dStr)} ${format12h(slot)}). Link: ${meetLink}`
+              : `Allotted ${effVcOption} (${participants} participants) on ${formatDateDMY(dStr)} ${format12h(slot)}.`,
             ccEmails
           );
-          logAudit("BOOK_CONFIRM", id, `${f.vcOption} · ${f.category} (${dStr} ${slot})`);
+          logAudit("BOOK_CONFIRM", id, `${effVcOption} · ${f.category} (${dStr} ${slot})`);
         } else {
           state.bookings.unshift({
             id, date: dStr, startTime: slot, endTime, title: f.title.trim(),
-            category: f.category, meetLink: "", vcOption: f.vcOption, participants, ccEmails,
+            category: f.category, meetLink: effClientLink, vcOption: effVcOption, participants, ccEmails,
             bookedBy: state.currentUserName, email: state.currentUserEmail, status: "Pending", notes: f.notes.trim(), avReady: false, shiftedMins: 0
           });
-          logAudit("BOOK_REQUEST", id, `${f.vcOption} · ${f.category} (${dStr} ${slot})`);
+          logAudit("BOOK_REQUEST", id, `${effVcOption} · ${f.category} (${dStr} ${slot})`);
         }
       });
     });
@@ -506,20 +530,21 @@
       return;
     }
 
-    if (isAdminRole() && f.category === "Zoho meet" && createdIds.length === 1) {
+    if (isAdminRole() && f.category === "Zoho meet" && !isClientLinkOption(effVcOption) && createdIds.length === 1) {
       openApproveModal(createdIds[0]);
       return;
     }
 
     const skipNote = skippedConflicts > 0 ? ` (${skippedConflicts} conflicting slot(s) skipped)` : "";
     toast(
-      isAdminRole() && f.category !== "Zoho meet"
+      isAdminRole() && (f.category !== "Zoho meet" || isClientLinkOption(effVcOption))
         ? `Confirmed ${createdIds.length} slot(s) (${createdIds.join(", ")})${skipNote}.`
         : `Submitted ${createdIds.length} request(s) (${createdIds.join(", ")}) to Pending queue${skipNote}.`
     );
 
     f.title = "";
     f.notes = "";
+    f.clientLink = "";
     f.ccEmails = "";
     f.repeatWeeks = 1;
     f.selectedSlots = [];
@@ -535,7 +560,7 @@
       id: b.id,
       date: b.date,
       startTime: b.startTime,
-      vcOption: b.vcOption,
+      vcOption: b.category === "Physical meeting" ? "Physical meeting" : b.vcOption,
       participants: b.participants || 25,
       category: b.category,
       ccEmails: b.ccEmails || "",
@@ -568,7 +593,7 @@
       toast("For 101–250 participants, only Zoho meet is available.", "error");
       return;
     }
-    if (m.category === "Zoho meet" && !m.zohoLink.trim()) {
+    if (m.category === "Zoho meet" && !isClientLinkOption(m.vcOption) && !m.zohoLink.trim()) {
       toast("Please enter the Zoho Meet link before confirming.", "error");
       return;
     }
@@ -612,7 +637,25 @@
     b.ccEmails = parseCcList(m.ccEmails).join(", ");
     b.status = "Active";
 
-    if (m.category === "Gmeet") {
+    if (m.category === "Physical meeting") {
+      b.meetLink = "";
+      queueEmail(
+        b.email,
+        `Approved: ${b.title} [Physical meeting]`,
+        `${slotEdited ? "Admin updated your slot & approved. " : ""}Physical VC Hall confirmed for ${formatDateDMY(b.date)} (${format12h(b.startTime)}–${format12h(b.endTime)}). ${b.participants} pax.`,
+        b.ccEmails
+      );
+      toast(`Approved ${b.id} and notified ${b.email}.`);
+    } else if (isClientLinkOption(b.vcOption)) {
+      b.meetLink = m.zohoLink.trim() || b.meetLink || "";
+      queueEmail(
+        b.email,
+        `Approved: ${b.title} [${b.vcOption}]`,
+        `${slotEdited ? "Admin updated your slot & approved. " : ""}Confirmed ${formatDateDMY(b.date)} (${format12h(b.startTime)}–${format12h(b.endTime)}). ${b.vcOption} · ${b.participants} pax.${b.meetLink ? ` Client Link: ${b.meetLink}` : " (Client link can be added later)"}`,
+        b.ccEmails
+      );
+      toast(`Approved ${b.id} (${b.vcOption}) and notified ${b.email}.`);
+    } else if (m.category === "Gmeet") {
       b.meetLink = randomMeetCode();
       queueEmail(
         b.email,
@@ -621,7 +664,7 @@
         b.ccEmails
       );
       toast(`Approved ${b.id}! Calendar event + Gmeet link sent to ${b.email}.`);
-    } else if (m.category === "Zoho meet") {
+    } else {
       b.meetLink = m.zohoLink.trim();
       queueEmail(
         b.email,
@@ -630,15 +673,6 @@
         b.ccEmails
       );
       toast(`Approved ${b.id} with Zoho Meet link and emailed ${b.email}.`);
-    } else {
-      b.meetLink = "";
-      queueEmail(
-        b.email,
-        `Approved: ${b.title} [Physical meeting]`,
-        `${slotEdited ? "Admin updated your slot & approved. " : ""}Physical VC Hall confirmed for ${formatDateDMY(b.date)} (${format12h(b.startTime)}–${format12h(b.endTime)}). Option: ${b.vcOption} · ${b.participants} pax.`,
-        b.ccEmails
-      );
-      toast(`Approved ${b.id} and notified ${b.email}.`);
     }
 
     logAudit("BOOK_CONFIRM", b.id, `${b.category} · ${b.vcOption} (${b.date} ${b.startTime})`);
@@ -1234,19 +1268,66 @@
     }
   }
 
+  function openLinkModal(id) {
+    const b = state.bookings.find(x => x.id === id);
+    if (!b) return;
+    state.linkModal = { id: b.id, title: b.title, meetLink: b.meetLink || "" };
+    render();
+  }
+
+  async function saveClientLink(e) {
+    e.preventDefault();
+    const lm = state.linkModal;
+    if (!lm) return;
+    const meetLink = (lm.meetLink || "").trim();
+    if (IS_LIVE_API) {
+      try {
+        const res = await apiCall("updateClientLink", { id: lm.id, meetLink });
+        state.linkModal = null;
+        await loadBootstrap();
+        toast(res.message || "Client meeting link updated.");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return;
+    }
+    const b = state.bookings.find(x => x.id === lm.id);
+    if (b) {
+      b.meetLink = meetLink;
+      logAudit("CLIENT_LINK_UPDATE", b.id, meetLink || "Cleared");
+    }
+    state.linkModal = null;
+    toast(`Client meeting link updated for ${lm.id}.`);
+    render();
+  }
+
   function renderLinkDisplay(b) {
     if (b.category === "Physical meeting") return "";
-    if (b.status !== "Active" && b.status !== "Completed") return "";
+    const isOwner = String(b.email || "").toLowerCase() === state.currentUserEmail.toLowerCase();
+    const canEditClientLink = isClientLinkOption(b.vcOption) && (isAdminRole() || isOwner) && (b.status === "Pending" || b.status === "Active");
+
+    if (b.status !== "Active" && b.status !== "Completed") {
+      if (canEditClientLink) {
+        return `
+          <div class="flex flex-wrap items-center gap-2 mt-0.5">
+            ${b.meetLink ? `<span class="text-xs text-[var(--text-id)] truncate font-medium">${escapeHtml(b.meetLink)}</span>` : `<span class="text-xs text-[var(--text-muted)]">Client link pending</span>`}
+            <button type="button" onclick="VC.openLinkModal('${b.id}')" class="px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[#5B6DF6]/40 text-[#5B6DF6] hover:bg-[var(--bg-hover)]">
+              ${b.meetLink ? "✏ Edit Link" : "🔗 Add Link"}
+            </button>
+          </div>
+        `;
+      }
+      return "";
+    }
     if (!canViewMeetingLink(b)) {
       return `<div class="text-xs text-[var(--text-muted)] mt-0.5">🔒 Meeting link visible to host only</div>`;
     }
-    if (!b.meetLink) return "";
+    if (!b.meetLink && !canEditClientLink) return "";
     return `
       <div class="flex flex-wrap items-center gap-2 mt-0.5">
-        <span class="text-xs text-[var(--text-id)] truncate font-medium">${escapeHtml(b.meetLink)}</span>
-        <button type="button" onclick="VC.copyInviteMessage('${b.id}')" class="px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[#009AA8]/40 text-[var(--text-id)] hover:bg-[var(--bg-hover)]">
-          📋 Copy Invite
-        </button>
+        ${b.meetLink ? `<span class="text-xs text-[var(--text-id)] truncate font-medium">${escapeHtml(b.meetLink)}</span>` : `<span class="text-xs text-[var(--text-muted)]">Client link not added yet</span>`}
+        ${b.meetLink ? `<button type="button" onclick="VC.copyInviteMessage('${b.id}')" class="px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[#009AA8]/40 text-[var(--text-id)] hover:bg-[var(--bg-hover)]">📋 Copy Invite</button>` : ""}
+        ${canEditClientLink ? `<button type="button" onclick="VC.openLinkModal('${b.id}')" class="px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[#5B6DF6]/40 text-[#5B6DF6] hover:bg-[var(--bg-hover)]">${b.meetLink ? "✏ Edit Link" : "🔗 Add Link"}</button>` : ""}
       </div>
     `;
   }
@@ -1665,14 +1746,19 @@
                 </div>
               </div>
             ` : ""}
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+            ${(() => { const hideVcType = f.vcOption === "Physical meeting" || isClientLinkOption(f.vcOption); return `
+            <div class="grid grid-cols-1 ${hideVcType ? "md:grid-cols-2" : "md:grid-cols-3"} gap-5">
               <div>
                 <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">Meeting Category <span class="text-[#EF4444]">*</span></label>
-                <select onchange="VC.setBookField('category', this.value, true)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" ${isOverMax ? "disabled" : ""}>
-                  <option value="Gmeet" ${f.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet (Up to 100)</option>
-                  <option value="Zoho meet" ${f.category === "Zoho meet" ? "selected" : ""}>Zoho meet (Up to 250)</option>
-                  <option value="Physical meeting" ${f.category === "Physical meeting" ? "selected" : ""} ${isPhysicalBlocked ? "disabled" : ""}>Physical meeting ${isPhysicalBlocked ? "(Max 50)" : "(Up to 50)"}</option>
+                <select onchange="VC.setBookField('vcOption', this.value, true)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" ${isOverMax ? "disabled" : ""}>
+                  ${VC_OPTIONS.map(opt => {
+                    const isPhys = opt === "Physical meeting";
+                    return `<option value="${opt}" ${f.vcOption === opt ? "selected" : ""} ${isPhys && isPhysicalBlocked ? "disabled" : ""}>${opt}${isPhys ? (isPhysicalBlocked ? " (Max 50)" : " (Up to 50)") : ""}</option>`;
+                  }).join("")}
                 </select>
+                <div class="text-xs text-[var(--text-muted)] mt-1.5 pl-2">
+                  ${f.vcOption === "Physical meeting" ? "Physical meeting — no VC link needed" : isClientLinkOption(f.vcOption) ? "Client link — enter below or later" : "We will provide the meeting link"}
+                </div>
               </div>
               <div>
                 <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">Participants <span class="text-[#EF4444]">*</span></label>
@@ -1683,14 +1769,26 @@
                   ${isOverMax ? "Maximum allowed is 250 participants." : "Max 250 (Physical limit: 50 · >100: Zoho only)"}
                 </div>
               </div>
-              <div>
-                <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">VC Option <span class="text-[#EF4444]">*</span></label>
-                <select onchange="VC.setBookField('vcOption', this.value, true)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border">
-                  ${(f.category === "Physical meeting" ? VC_OPTIONS.filter(o => o !== "Link Only") : VC_OPTIONS).map(opt => `<option ${f.vcOption === opt ? "selected" : ""}>${opt}</option>`).join("")}
-                </select>
-                ${f.category === "Physical meeting" ? `<div class="text-xs text-[var(--text-muted)] mt-1.5 pl-2">Physical meeting — no VC link needed</div>` : ""}
-              </div>
+              ${hideVcType ? "" : `
+                <div>
+                  <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">VC Type <span class="text-[#EF4444]">*</span></label>
+                  <select onchange="VC.setBookField('category', this.value, true)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" ${isOverMax ? "disabled" : ""}>
+                    <option value="Gmeet" ${f.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet (Up to 100)</option>
+                    <option value="Zoho meet" ${f.category === "Zoho meet" ? "selected" : ""}>Zoho meet (Up to 250)</option>
+                  </select>
+                </div>
+              `}
             </div>
+            `; })()}
+
+            ${f.category !== "Physical meeting" && isClientLinkOption(f.vcOption) ? `
+              <div>
+                <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">Client Meeting Link <span class="text-xs font-normal text-[var(--text-muted)]">(Optional — you can also add/update later)</span></label>
+                <input type="url" value="${escapeHtml(f.clientLink || "")}" oninput="VC.setBookFieldSilent('clientLink', this.value)"
+                  placeholder="https://... (Leave blank if you want to add it later)"
+                  class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" />
+              </div>
+            ` : ""}
 
             ${f.category === "Gmeet" && !isOverMax ? `
               <div class="p-3.5 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/40 text-sm text-[var(--text-main)]">
@@ -2330,40 +2428,50 @@
                 </div>
               </div>
 
-              <div class="grid grid-cols-3 gap-3">
+              <div class="grid ${m.vcOption === "Physical meeting" || isClientLinkOption(m.vcOption) ? "grid-cols-2" : "grid-cols-3"} gap-3">
                 <div>
-                  <label class="font-medium block mb-1">Category</label>
-                  <select onchange="VC.setApproveField('category', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
-                    <option value="Gmeet" ${m.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet</option>
-                    <option value="Zoho meet" ${m.category === "Zoho meet" ? "selected" : ""}>Zoho meet</option>
-                    <option value="Physical meeting" ${m.category === "Physical meeting" ? "selected" : ""} ${isPhysicalBlocked ? "disabled" : ""}>Physical meeting</option>
+                  <label class="font-medium block mb-1">Meeting Category</label>
+                  <select onchange="VC.setApproveField('vcOption', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
+                    ${VC_OPTIONS.map(opt => {
+                      const isPhys = opt === "Physical meeting";
+                      return `<option value="${opt}" ${m.vcOption === opt ? "selected" : ""} ${isPhys && isPhysicalBlocked ? "disabled" : ""}>${opt}</option>`;
+                    }).join("")}
                   </select>
                 </div>
                 <div>
                   <label class="font-medium block mb-1">Participants</label>
                   <input type="number" min="1" max="250" value="${m.participants}" oninput="VC.setApproveField('participants', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border" />
                 </div>
-                <div>
-                  <label class="font-medium block mb-1">VC Option</label>
-                  <select onchange="VC.setApproveField('vcOption', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
-                    ${(m.category === "Physical meeting" ? VC_OPTIONS.filter(o => o !== "Link Only") : VC_OPTIONS).map(opt => `<option ${m.vcOption === opt ? "selected" : ""}>${opt}</option>`).join("")}
-                  </select>
-                </div>
+                ${m.vcOption === "Physical meeting" || isClientLinkOption(m.vcOption) ? "" : `
+                  <div>
+                    <label class="font-medium block mb-1">VC Type</label>
+                    <select onchange="VC.setApproveField('category', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
+                      <option value="Gmeet" ${m.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet</option>
+                      <option value="Zoho meet" ${m.category === "Zoho meet" ? "selected" : ""}>Zoho meet</option>
+                    </select>
+                  </div>
+                `}
               </div>
 
-              ${m.category === "Zoho meet" ? `
+              ${m.category === "Physical meeting" ? `
+                <div class="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-ui)] text-[var(--text-muted)]">
+                  Physical meeting will be confirmed (${p} participants, no VC link needed) and emailed to ${escapeHtml(orig.email)}.
+                </div>
+              ` : isClientLinkOption(m.vcOption) ? `
+                <div class="p-3.5 rounded-xl bg-[#6366F1]/10 border border-[#6366F1]/35 space-y-1.5">
+                  <label class="font-semibold block">Client Meeting Link (Optional — user can also add later)</label>
+                  <input type="url" value="${escapeHtml(m.zohoLink)}" oninput="VC.setApproveSilent('zohoLink', this.value)" placeholder="https://..."
+                    class="ui-field w-full px-3.5 py-2 rounded-full border" />
+                </div>
+              ` : m.category === "Zoho meet" ? `
                 <div class="p-3.5 rounded-xl bg-[#6366F1]/10 border border-[#6366F1]/35 space-y-1.5">
                   <label class="font-semibold block">Enter Zoho Meet Link <span class="text-[#EF4444]">*</span></label>
                   <input type="url" required value="${escapeHtml(m.zohoLink)}" oninput="VC.setApproveSilent('zohoLink', this.value)" placeholder="https://meet.zoho.com/..."
                     class="ui-field w-full px-3.5 py-2 rounded-full border" />
                 </div>
-              ` : m.category === "Gmeet" ? `
+              ` : `
                 <div class="p-3.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/35 text-[#10B981]">
                   Confirming will automatically create a <strong>Google Calendar Event</strong> with a <strong>Gmeet link</strong> and email it to ${escapeHtml(orig.email)}.
-                </div>
-              ` : `
-                <div class="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-ui)] text-[var(--text-muted)]">
-                  Physical meeting will be confirmed for ${escapeHtml(m.vcOption)} (${p} participants) and emailed to ${escapeHtml(orig.email)}.
                 </div>
               `}
 
@@ -2530,6 +2638,34 @@
       `;
     }
 
+    if (state.linkModal) {
+      const lm = state.linkModal;
+      html += `
+        <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <form onsubmit="VC.saveClientLink(event)" class="w-full max-w-md bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl overflow-hidden shadow-xl border border-[var(--border-ui)]">
+            <div class="grad-banner px-5 py-4 text-white flex items-center justify-between">
+              <div>
+                <h3 class="text-base font-bold">Client Meeting Link (${escapeHtml(lm.id)})</h3>
+                <p class="text-xs text-white/90">${escapeHtml(lm.title)}</p>
+              </div>
+              <button type="button" onclick="VC.closeModals()" class="text-xs px-3 py-1 rounded-full bg-white/20">Close</button>
+            </div>
+            <div class="p-5 space-y-4 text-sm">
+              <div>
+                <label class="font-medium block mb-1">Client Meeting URL</label>
+                <input type="url" required value="${escapeHtml(lm.meetLink)}" oninput="VC.setLinkModalVal(this.value)" placeholder="https://..."
+                  class="ui-field w-full px-4 py-2.5 rounded-full border" />
+              </div>
+              <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border-ui)]">
+                <button type="button" onclick="VC.closeModals()" class="px-4 py-2 rounded-full border border-[var(--border-input)]">Cancel</button>
+                <button type="submit" class="grad-cta text-white px-5 py-2 rounded-full font-semibold">Save Link</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      `;
+    }
+
     if (state.pendingSlotConfirmModal) {
       const hits = state.pendingSlotConfirmModal.hits || [];
       html += `
@@ -2692,6 +2828,9 @@
     setHistoryFilter(v) { state.historyFilter = v; render(); },
     exportHistoryCsv,
     copyInviteMessage,
+    openLinkModal,
+    setLinkModalVal(v) { if (state.linkModal) state.linkModal.meetLink = v; },
+    saveClientLink,
     openOtpModal(mode = "login") { state.otpMode = mode; state.otpModal = true; state.otpStep = "email"; state.otpError = ""; render(); },
     setLoginRole(r) { state.loginRole = r; render(); },
     backToEmail() { state.otpStep = "email"; state.otpError = ""; render(); },
@@ -2704,6 +2843,7 @@
       state.extendModal = null;
       state.editUserModal = null;
       state.deleteUserModal = null;
+      state.linkModal = null;
       state.pendingSlotConfirmModal = null;
       state.otpModal = false;
       render();
