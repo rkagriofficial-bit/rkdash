@@ -1642,7 +1642,7 @@
     const f = state.bookForm;
     const p = Number(f.participants) || 0;
     const isOverMax = p > 250;
-    const isPhysicalBlocked = p > 50 || f.vcOption === "Link Only";
+    const isPhysicalBlocked = p > 50;
     const isGmeetBlocked = p > 100;
 
     return `
@@ -1667,9 +1667,11 @@
             ` : ""}
             <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
               <div>
-                <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">VC Option <span class="text-[#EF4444]">*</span></label>
-                <select onchange="VC.setBookField('vcOption', this.value, true)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border">
-                  ${(f.category === "Physical meeting" ? VC_OPTIONS.filter(o => o !== "Link Only") : VC_OPTIONS).map(opt => `<option ${f.vcOption === opt ? "selected" : ""}>${opt}</option>`).join("")}
+                <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">Meeting Category <span class="text-[#EF4444]">*</span></label>
+                <select onchange="VC.setBookField('category', this.value, true)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" ${isOverMax ? "disabled" : ""}>
+                  <option value="Gmeet" ${f.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet (Up to 100)</option>
+                  <option value="Zoho meet" ${f.category === "Zoho meet" ? "selected" : ""}>Zoho meet (Up to 250)</option>
+                  <option value="Physical meeting" ${f.category === "Physical meeting" ? "selected" : ""} ${isPhysicalBlocked ? "disabled" : ""}>Physical meeting ${isPhysicalBlocked ? "(Max 50)" : "(Up to 50)"}</option>
                 </select>
               </div>
               <div>
@@ -1682,12 +1684,11 @@
                 </div>
               </div>
               <div>
-                <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">Meeting Category <span class="text-[#EF4444]">*</span></label>
-                <select onchange="VC.setBookField('category', this.value, true)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" ${isOverMax ? "disabled" : ""}>
-                  <option value="Gmeet" ${f.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet (Up to 100)</option>
-                  <option value="Zoho meet" ${f.category === "Zoho meet" ? "selected" : ""}>Zoho meet (Up to 250)</option>
-                  <option value="Physical meeting" ${f.category === "Physical meeting" ? "selected" : ""} ${isPhysicalBlocked ? "disabled" : ""}>Physical meeting ${isPhysicalBlocked ? "(Max 50 / Non-Link)" : "(Up to 50)"}</option>
+                <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">VC Option <span class="text-[#EF4444]">*</span></label>
+                <select onchange="VC.setBookField('vcOption', this.value, true)" class="ui-field w-full px-4 py-2.5 rounded-full text-sm border">
+                  ${(f.category === "Physical meeting" ? VC_OPTIONS.filter(o => o !== "Link Only") : VC_OPTIONS).map(opt => `<option ${f.vcOption === opt ? "selected" : ""}>${opt}</option>`).join("")}
                 </select>
+                ${f.category === "Physical meeting" ? `<div class="text-xs text-[var(--text-muted)] mt-1.5 pl-2">Physical meeting — no VC link needed</div>` : ""}
               </div>
             </div>
 
@@ -1768,10 +1769,10 @@
                   class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" />
                 <div class="flex flex-wrap items-center gap-1.5 mt-2">
                   <span class="text-xs text-[var(--text-muted)]">Quick add:</span>
-                  ${state.users.filter(u => u.status === "Active" && u.email !== state.currentUserEmail).slice(0, 4).map(u => `
+                  ${state.users.filter(u => u.status === "Active" && u.email !== state.currentUserEmail).slice(0, 6).map(u => `
                     <button type="button" onclick="VC.appendBookCc('${u.email}')"
                       class="px-2.5 py-0.5 rounded-full text-xs border border-[var(--border-input)] text-[var(--text-main)] hover:bg-[var(--bg-hover)]">
-                      + ${escapeHtml(u.name.split(" ")[0])}
+                      + ${escapeHtml(u.name)} (${escapeHtml(u.email)})
                     </button>
                   `).join("")}
                 </div>
@@ -2300,7 +2301,7 @@
       const p = Number(m.participants) || 0;
       const isOverMax = p > 250;
       const isGmeetBlocked = p > 100;
-      const isPhysicalBlocked = p > 50 || m.vcOption === "Link Only";
+      const isPhysicalBlocked = p > 50;
 
       html += `
         <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
@@ -2331,9 +2332,11 @@
 
               <div class="grid grid-cols-3 gap-3">
                 <div>
-                  <label class="font-medium block mb-1">VC Option</label>
-                  <select onchange="VC.setApproveField('vcOption', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
-                    ${(m.category === "Physical meeting" ? VC_OPTIONS.filter(o => o !== "Link Only") : VC_OPTIONS).map(opt => `<option ${m.vcOption === opt ? "selected" : ""}>${opt}</option>`).join("")}
+                  <label class="font-medium block mb-1">Category</label>
+                  <select onchange="VC.setApproveField('category', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
+                    <option value="Gmeet" ${m.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet</option>
+                    <option value="Zoho meet" ${m.category === "Zoho meet" ? "selected" : ""}>Zoho meet</option>
+                    <option value="Physical meeting" ${m.category === "Physical meeting" ? "selected" : ""} ${isPhysicalBlocked ? "disabled" : ""}>Physical meeting</option>
                   </select>
                 </div>
                 <div>
@@ -2341,11 +2344,9 @@
                   <input type="number" min="1" max="250" value="${m.participants}" oninput="VC.setApproveField('participants', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border" />
                 </div>
                 <div>
-                  <label class="font-medium block mb-1">Category</label>
-                  <select onchange="VC.setApproveField('category', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
-                    <option value="Gmeet" ${m.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet</option>
-                    <option value="Zoho meet" ${m.category === "Zoho meet" ? "selected" : ""}>Zoho meet</option>
-                    <option value="Physical meeting" ${m.category === "Physical meeting" ? "selected" : ""} ${isPhysicalBlocked ? "disabled" : ""}>Physical meeting</option>
+                  <label class="font-medium block mb-1">VC Option</label>
+                  <select onchange="VC.setApproveField('vcOption', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
+                    ${(m.category === "Physical meeting" ? VC_OPTIONS.filter(o => o !== "Link Only") : VC_OPTIONS).map(opt => `<option ${m.vcOption === opt ? "selected" : ""}>${opt}</option>`).join("")}
                   </select>
                 </div>
               </div>
