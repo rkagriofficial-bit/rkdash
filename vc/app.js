@@ -244,6 +244,11 @@
     currentUserName: savedSession?.user?.name || "Guest",
     currentUserEmail: savedSession?.user?.email || "",
     bookingOtpVerified: Boolean(savedSession?.token),
+    bookingEmail: "",
+    bookingEmailModal: false,
+    bookingEmailError: "",
+    submitAfterOtp: false,
+    pendingBookingPayload: null,
     pendingNavToBook: false,
     pendingBookSlot: null,
     submitting: false,
@@ -402,6 +407,11 @@
     state.token = "";
     state.isAuthenticated = false;
     state.bookingOtpVerified = false;
+    state.bookingEmail = "";
+    state.bookingEmailModal = false;
+    state.bookingEmailError = "";
+    state.submitAfterOtp = false;
+    state.pendingBookingPayload = null;
     state.pendingNavToBook = false;
     state.pendingBookSlot = null;
     state.role = "User";
@@ -497,22 +507,44 @@
   }
 
   // --- Navigation & Auth Prompts ---
+  // Clicking Book VC asks for registered email ID ONLY — does NOT send OTP yet.
+  // OTP is sent only after the user fills meeting details and clicks Confirm & Book VC.
   function requireLoginForBook(slotPayload = null) {
-    state.pendingNavToBook = true;
     state.pendingBookSlot = slotPayload;
-    state.otpMode = "booking";
-    state.loginRole = "User";
-    state.otpStep = "email";
-    state.otpEmail = state.currentUserEmail || "";
-    state.otpError = "";
-    state.otpModal = true;
+    state.bookingEmailError = "";
+    state.bookingEmailModal = true;
     state.mobileMenu = false;
-    // Do NOT auto-send OTP; wait for user to fill email and submit
+    render();
+  }
+
+  function proceedWithBookingEmail(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const inputEl = document.getElementById("booking-entry-email");
+    const email = (inputEl ? inputEl.value : state.bookingEmail).trim().toLowerCase();
+    if (!email || !email.includes("@")) {
+      state.bookingEmailError = "Please enter a valid registered email ID.";
+      render();
+      return;
+    }
+    state.bookingEmail = email;
+    state.otpEmail = email;
+    state.bookingEmailError = "";
+    state.bookingEmailModal = false;
+    if (state.pendingBookSlot) {
+      state.bookForm.date = state.pendingBookSlot.date;
+      state.bookForm.selectedSlots = [state.pendingBookSlot.startTime];
+      if (state.pendingBookSlot.vcOption) {
+        state.bookForm.vcOption = state.pendingBookSlot.vcOption;
+        enforceBookingConstraints(state.bookForm);
+      }
+      state.pendingBookSlot = null;
+    }
+    state.view = "book";
     render();
   }
 
   function setView(v) {
-    if (v === "book" && !state.isAuthenticated) {
+    if (v === "book" && !state.isAuthenticated && !state.bookingEmail) {
       requireLoginForBook(null);
       return;
     }
@@ -527,7 +559,7 @@
       return;
     }
     const vcOpt = lane ? defaultVcOptionForLane(lane) : state.bookForm.vcOption;
-    if (!state.isAuthenticated) {
+    if (!state.isAuthenticated && !state.bookingEmail) {
       requireLoginForBook({ date, startTime, vcOption: vcOpt });
       return;
     }
@@ -604,7 +636,7 @@
 
   function submitBookingRequest(e) {
     if (e && e.preventDefault) e.preventDefault();
-    if (!state.isAuthenticated) {
+    if (!state.isAuthenticated && !state.bookingEmail) {
       requireLoginForBook(null);
       return;
     }
@@ -680,6 +712,22 @@
   async function finalizeBookingSubmission() {
     if (state.submitting || !state.confirmBookingModal) return;
     const cm = state.confirmBookingModal;
+
+    // Guest flow: send OTP ONLY NOW (after user filled details and clicked Confirm & Book VC)
+    if (!state.isAuthenticated) {
+      state.pendingBookingPayload = cm;
+      state.confirmBookingModal = null;
+      state.submitAfterOtp = true;
+      state.otpMode = "booking";
+      state.loginRole = "User";
+      state.otpEmail = state.bookingEmail;
+      state.otpStep = "email";
+      state.otpError = "";
+      state.otpModal = true;
+      await sendOtp();
+      return;
+    }
+
     state.submitting = true;
     render();
 
@@ -1319,6 +1367,14 @@
     if (IS_LIVE_API) {
       await loadBootstrap();
     }
+    if (state.submitAfterOtp && state.pendingBookingPayload) {
+      const payload = state.pendingBookingPayload;
+      state.submitAfterOtp = false;
+      state.pendingBookingPayload = null;
+      state.confirmBookingModal = payload;
+      await finalizeBookingSubmission();
+      return;
+    }
     if (state.pendingNavToBook) {
       const ps = state.pendingBookSlot;
       state.pendingNavToBook = false;
@@ -1576,10 +1632,10 @@
                 <div class="text-[11px] font-medium truncate text-[var(--text-muted)]">Video Conference Reservation Portal</div>
               </div>
             </div>
-            <nav class="hidden lg:flex items-center gap-6">
+            <nav class="hidden lg:flex items-center gap-6 shrink-0">
               ${topLinks.map(l => `
                 <button onclick="VC.setView('${l.id}')"
-                  class="text-sm font-medium py-5 border-b-2 transition ${state.view === l.id ? 'border-[#5B6DF6] font-semibold text-[var(--text-main)]' : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-main)]'}">
+                  class="text-sm font-medium py-5 whitespace-nowrap border-b-2 transition ${state.view === l.id ? 'border-[#5B6DF6] font-semibold text-[var(--text-main)]' : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-main)]'}">
                   ${l.label}
                 </button>
               `).join("")}
@@ -2623,8 +2679,34 @@
   function renderModals() {
     let html = "";
 
+    if (state.bookingEmailModal) {
+      html += `
+        <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <form onsubmit="VC.proceedWithBookingEmail(event)" class="w-full max-w-sm bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl overflow-hidden shadow-xl border border-[var(--border-ui)]">
+            <div class="grad-banner px-5 py-4 text-white flex items-center justify-between">
+              <h3 class="text-base font-bold">Enter Registered Email ID</h3>
+              <button type="button" onclick="VC.closeModals()" class="text-xs px-3 py-1 rounded-full bg-white/20">Close</button>
+            </div>
+            <div class="p-5 space-y-3.5 text-sm">
+              <div>
+                <label class="font-semibold block mb-1 text-[var(--text-main)]">Registered Email ID <span class="text-[#EF4444]">*</span></label>
+                <input id="booking-entry-email" type="email" required value="${escapeHtml(state.bookingEmail)}" oninput="VC.setBookingEmailSilent(this.value)" placeholder="name@organization.org" class="ui-field w-full px-4 py-2.5 rounded-full border" />
+                <p class="text-xs text-[var(--text-muted)] mt-2">Not registered yet? Please contact <strong>VC Admin</strong> for registration. OTP will be sent only after you enter meeting details and click <strong>Book VC</strong>.</p>
+              </div>
+              ${state.bookingEmailError ? `<div class="text-[#EF4444] text-xs font-medium">${escapeHtml(state.bookingEmailError)}</div>` : ""}
+              <div class="flex justify-end gap-2 pt-1">
+                <button type="button" onclick="VC.closeModals()" class="px-4 py-2 rounded-full border border-[var(--border-input)]">Cancel</button>
+                <button type="submit" class="grad-cta text-white px-5 py-2 rounded-full font-semibold">Continue to Book VC →</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      `;
+    }
+
     if (state.confirmBookingModal) {
       const cm = state.confirmBookingModal;
+      const targetEmail = state.isAuthenticated ? state.currentUserEmail : state.bookingEmail;
       html += `
         <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
           <div class="w-full max-w-md bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl overflow-hidden shadow-xl border border-[var(--border-ui)] text-sm">
@@ -2635,8 +2717,9 @@
             <div class="p-5 space-y-4">
               <div class="p-3.5 rounded-xl bg-[#009AA8]/10 border border-[#009AA8]/35 text-[var(--text-main)]">
                 Meeting link and confirmation details will be sent to your registered email ID:<br/>
-                <strong class="font-mono text-[var(--text-id)]">${escapeHtml(state.currentUserEmail)}</strong>
+                <strong class="font-mono text-[var(--text-id)]">${escapeHtml(targetEmail)}</strong>
                 ${cm.ccEmails ? `<div class="text-xs text-[var(--text-muted)] mt-1">CC: ${escapeHtml(cm.ccEmails)}</div>` : ""}
+                ${!state.isAuthenticated ? `<div class="text-xs text-[#F59E0B] font-medium mt-2">Clicking Confirm will send a 6-digit OTP to this email to verify and complete your booking.</div>` : ""}
               </div>
               <div class="space-y-1 text-xs text-[var(--text-muted)]">
                 <div><strong class="text-[var(--text-main)]">Subject:</strong> ${escapeHtml(cm.title)}</div>
@@ -2647,7 +2730,7 @@
               <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border-ui)]">
                 <button type="button" onclick="VC.closeModals()" class="px-4 py-2 rounded-full border border-[var(--border-input)]">Back</button>
                 <button type="button" ${state.submitting ? "disabled" : ""} onclick="VC.finalizeBookingSubmission()" class="grad-cta text-white px-5 py-2 rounded-full font-semibold disabled:opacity-50">
-                  ${state.submitting ? "Submitting..." : "Confirm & Book VC"}
+                  ${state.submitting ? "Submitting..." : (!state.isAuthenticated ? "Send OTP & Book VC" : "Confirm & Book VC")}
                 </button>
               </div>
             </div>
@@ -2984,7 +3067,7 @@
                 ${state.otpError ? `<div class="text-[#EF4444] text-xs font-medium">${escapeHtml(state.otpError)}</div>` : ""}
                 <div class="flex gap-2">
                   <button onclick="VC.backToEmail()" class="px-4 py-2.5 rounded-full border border-[var(--border-input)]">Back</button>
-                  <button onclick="VC.verifyOtp()" class="flex-1 grad-cta text-white py-2.5 rounded-full font-semibold">${isBookingMode ? "Verify & Open Book VC" : "Verify & Sign In"}</button>
+                  <button onclick="VC.verifyOtp()" class="flex-1 grad-cta text-white py-2.5 rounded-full font-semibold">${state.submitAfterOtp ? "Verify OTP & Book VC" : (isBookingMode ? "Verify & Open Book VC" : "Verify & Sign In")}</button>
                 </div>
               `}
             </div>
@@ -3009,7 +3092,7 @@
 
     if (!isAdminRole() && ["approvals", "users", "otplogs", "mail", "audit"].includes(state.view)) state.view = "overview";
     if ((!state.isAuthenticated || state.role === "User") && state.view === "monitoring") state.view = "overview";
-    if (state.view === "book" && !state.isAuthenticated) state.view = "overview";
+    if (state.view === "book" && !state.isAuthenticated && !state.bookingEmail) state.view = "overview";
 
     let page = "";
     if (state.view === "overview") page = renderOverview();
@@ -3066,6 +3149,8 @@
     appendBookCc(email) { appendCcEmail(email, state.bookForm); },
     submitBookingRequest,
     finalizeBookingSubmission,
+    proceedWithBookingEmail,
+    setBookingEmailSilent(v) { state.bookingEmail = v; },
     openApproveModal,
     setApproveField(k, v, enforce = false) { state.approveModal[k] = v; if (enforce) enforceBookingConstraints(state.approveModal); render(); },
     setApproveSilent(k, v) { state.approveModal[k] = v; },
@@ -3119,6 +3204,8 @@
     verifyOtp,
     verifyPassword,
     closeModals() {
+      state.bookingEmailModal = false;
+      state.bookingEmailError = "";
       state.confirmBookingModal = null;
       state.approveModal = null;
       state.rescheduleModal = null;
@@ -3129,6 +3216,8 @@
       state.deleteUserModal = null;
       state.linkModal = null;
       state.otpModal = false;
+      state.submitAfterOtp = false;
+      state.pendingBookingPayload = null;
       state.pendingNavToBook = false;
       state.pendingBookSlot = null;
       render();
