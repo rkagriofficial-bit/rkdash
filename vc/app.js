@@ -1,4 +1,4 @@
-/* VC Hall booking Portal — Production SPA */
+/* VCR Portal — Video Conference Reservation Portal — Production SPA */
 (function () {
   const CFG = window.VC_PORTAL_CONFIG || {};
   const API_URL = (CFG.APPS_SCRIPT_URL || "").trim();
@@ -16,9 +16,30 @@
     "Client Link + Studio",
     "Client Link + Hall VC"
   ];
+  const RESOURCE_LANES = ["Studio", "Hall", "Link Only"];
+  const MONTH_NAMES = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+  const DISPLAY_REFRESH_MS = 60 * 60 * 1000; // Refresh every 1 hour
 
   function isClientLinkOption(vcOption) {
     return String(vcOption || "").startsWith("Client Link");
+  }
+
+  function getResourceBucket(vcOption, category) {
+    const opt = String(vcOption || "");
+    const cat = String(category || "");
+    if (cat === "Physical meeting" || /^physical$/i.test(opt)) return "Hall";
+    if (/studio/i.test(opt)) return "Studio";
+    if (/hall/i.test(opt)) return "Hall";
+    return "Link Only";
+  }
+
+  function defaultVcOptionForLane(lane) {
+    if (lane === "Studio") return "Studio + Link";
+    if (lane === "Hall") return "Hall VC + Link";
+    return "Link Only";
   }
 
   function getTodayISO() {
@@ -31,8 +52,67 @@
 
   const TODAY = getTodayISO();
 
+  function normalizeDate(val) {
+    if (!val) return "";
+    if (val instanceof Date && !isNaN(val.getTime())) {
+      return `${val.getFullYear()}-${String(val.getMonth() + 1).padStart(2, "0")}-${String(val.getDate()).padStart(2, "0")}`;
+    }
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+      const dt = new Date(s);
+      if (!isNaN(dt.getTime())) {
+        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+      }
+    }
+    const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+    if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+    return s;
+  }
+
+  function normalizeTime(val) {
+    if (!val) return "";
+    if (val instanceof Date && !isNaN(val.getTime())) {
+      return `${String(val.getHours()).padStart(2, "0")}:${String(val.getMinutes()).padStart(2, "0")}`;
+    }
+    const s = String(val).trim();
+    const hm24 = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (hm24) return `${hm24[1].padStart(2, "0")}:${hm24[2]}`;
+    const hm12 = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])$/);
+    if (hm12) {
+      let h = Number(hm12[1]);
+      const ap = hm12[3].toUpperCase();
+      if (ap === "PM" && h < 12) h += 12;
+      if (ap === "AM" && h === 12) h = 0;
+      return `${String(h).padStart(2, "0")}:${hm12[2]}`;
+    }
+    if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+      const dt = new Date(s);
+      if (!isNaN(dt.getTime())) {
+        return `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+      }
+    }
+    return "";
+  }
+
+  function normalizeBooking(b) {
+    const vcOption = b.vcOption || b.vc_option || "";
+    const category = b.category || "";
+    return {
+      ...b,
+      date: normalizeDate(b.date),
+      startTime: normalizeTime(b.startTime ?? b.start_time),
+      endTime: normalizeTime(b.endTime ?? b.end_time),
+      vcOption,
+      category,
+      resourceBucket: b.resourceBucket || getResourceBucket(vcOption, category)
+    };
+  }
+
   function timeToMins(t) {
-    const [h, m] = String(t || "00:00").split(":").map(Number);
+    const clean = normalizeTime(t);
+    if (!clean) return 0;
+    const [h, m] = clean.split(":").map(Number);
     return h * 60 + m;
   }
 
@@ -47,22 +127,33 @@
   }
 
   function addDaysISO(iso, days) {
-    const [y, m, d] = iso.split("-").map(Number);
+    const clean = normalizeDate(iso);
+    const [y, m, d] = clean.split("-").map(Number);
     const dt = new Date(Date.UTC(y, m - 1, d + days));
     return dt.toISOString().slice(0, 10);
   }
 
   function format12h(t) {
-    const [h, m] = String(t || "00:00").split(":").map(Number);
+    const clean = normalizeTime(t);
+    if (!clean) return "--:--";
+    const [h, m] = clean.split(":").map(Number);
     const ampm = h >= 12 ? "PM" : "AM";
     const hr = h % 12 === 0 ? 12 : h % 12;
     return `${String(hr).padStart(2, "0")}:${String(m).padStart(2, "0")} ${ampm}`;
   }
 
   function formatDateDMY(iso) {
-    if (!iso || !iso.includes("-")) return iso || "";
-    const [y, m, d] = iso.split("-");
+    const clean = normalizeDate(iso);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean || "";
+    const [y, m, d] = clean.split("-");
     return `${d}-${m}-${y}`;
+  }
+
+  function formatDateTimeShort(iso) {
+    if (!iso) return "";
+    const dt = new Date(iso);
+    if (isNaN(dt.getTime())) return String(iso);
+    return dt.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   }
 
   function escapeHtml(str) {
@@ -82,6 +173,15 @@
   function randomMeetCode() {
     const seg = (n) => Array.from({ length: n }, () => "abcdefghijkmnpqrstuvwxyz"[Math.floor(Math.random() * 24)]).join("");
     return `https://meet.google.com/${seg(3)}-${seg(4)}-${seg(3)}`;
+  }
+
+  function sortBookingsLatestFirst(list) {
+    return [...list].sort((a, b) => {
+      if (a.date !== b.date) return String(b.date).localeCompare(String(a.date));
+      const tDiff = timeToMins(b.startTime) - timeToMins(a.startTime);
+      if (tDiff !== 0) return tDiff;
+      return String(b.id).localeCompare(String(a.id));
+    });
   }
 
   function enforceBookingConstraints(formObj) {
@@ -110,6 +210,19 @@
     }
   }
 
+  function autoCompleteLocalBookings() {
+    if (IS_LIVE_API) return;
+    const now = new Date();
+    const today = getTodayISO();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    state.bookings.forEach(b => {
+      if (b.status !== "Active") return;
+      if (b.date < today || (b.date === today && timeToMins(b.endTime) <= nowMins)) {
+        b.status = "Completed";
+      }
+    });
+  }
+
   const savedSession = (() => {
     try {
       return JSON.parse(localStorage.getItem("vc_portal_session") || "null");
@@ -123,14 +236,19 @@
   const state = {
     theme: localStorage.getItem("vc_theme") || CFG.DEFAULT_THEME || "light",
     displayMode: window.location.hash === "#display" || new URLSearchParams(window.location.search).get("display") === "1",
+    displayLoaded: false,
+    displayRefreshedAt: "",
     token: savedSession?.token || "",
     isAuthenticated: Boolean(savedSession?.token),
     role: savedSession?.user?.role || "User",
     currentUserName: savedSession?.user?.name || "Guest",
     currentUserEmail: savedSession?.user?.email || "",
-    bookingOtpVerified: false,
+    bookingOtpVerified: Boolean(savedSession?.token),
+    pendingNavToBook: false,
+    pendingBookSlot: null,
+    submitting: false,
     otpMode: "login",
-    loginRole: "SuperAdmin",
+    loginRole: "User",
     loading: false,
     view: "overview",
     learnTab: "all",
@@ -140,7 +258,7 @@
     mobileMenu: false,
     bookForm: {
       date: TODAY,
-      selectedSlots: ["14:00"],
+      selectedSlots: [],
       vcOption: "Hall VC + Link",
       category: "Gmeet",
       participants: 25,
@@ -151,19 +269,23 @@
       notes: ""
     },
     bulkUsersText: "",
+    confirmBookingModal: null,
     approveModal: null,
     rejectModal: null,
+    rescheduleModal: null,
     extendModal: null,
+    avReadyModal: null,
     editUserModal: null,
     deleteUserModal: null,
     linkModal: null,
-    pendingSlotConfirmModal: null,
     otpModal: false,
     otpStep: "email",
     otpEmail: savedSession?.user?.email || "",
     otpCode: "",
     otpError: "",
     historyFilter: "All",
+    historyYear: "All",
+    historyMonth: "All",
     historySearch: "",
     toast: null,
     users: IS_LIVE_API ? [] : [
@@ -174,9 +296,40 @@
     displayBookings: [],
     emails: [],
     auditLogs: [],
+    otpLogs: [],
     priorYearBaseCount: 0,
     priorAllTimeBaseCount: 0
   };
+
+  let displayRefreshTimer = null;
+  let displayClockTimer = null;
+
+  function startDisplayTimers() {
+    stopDisplayTimers();
+    displayClockTimer = setInterval(() => {
+      const el = document.getElementById("display-live-clock");
+      if (el) {
+        el.textContent = new Date().toLocaleTimeString("en-IN", {
+          hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true
+        });
+      }
+    }, 1000);
+    // Refresh VC Display data every 1 hour
+    displayRefreshTimer = setInterval(() => {
+      if (state.displayMode && IS_LIVE_API) {
+        loadPublicDisplay();
+      } else if (state.displayMode) {
+        autoCompleteLocalBookings();
+        state.displayRefreshedAt = new Date().toISOString();
+        render();
+      }
+    }, DISPLAY_REFRESH_MS);
+  }
+
+  function stopDisplayTimers() {
+    if (displayClockTimer) { clearInterval(displayClockTimer); displayClockTimer = null; }
+    if (displayRefreshTimer) { clearInterval(displayRefreshTimer); displayRefreshTimer = null; }
+  }
 
   async function apiCall(action, payload = {}) {
     if (!IS_LIVE_API) return null;
@@ -193,7 +346,7 @@
         if (data.code === "UNAUTHORIZED") {
           signOut(false);
         }
-        throw new Error(data.error || "Request failed");
+        throw new Error(data.error || "Action failed");
       }
       return data;
     } finally {
@@ -207,15 +360,17 @@
     try {
       const data = await apiCall("getBootstrapData");
       if (data) {
-        state.bookings = data.bookings || [];
+        state.bookings = sortBookingsLatestFirst((data.bookings || []).map(normalizeBooking));
         state.users = data.users || [];
         state.auditLogs = data.auditLogs || [];
+        state.otpLogs = data.otpLogs || [];
         state.emails = data.emails || [];
         if (data.user) {
           state.role = data.user.role;
           state.currentUserName = data.user.name;
           state.currentUserEmail = data.user.email;
         }
+        render();
       }
     } catch (err) {
       toast(err.message, "error");
@@ -223,11 +378,19 @@
   }
 
   async function loadPublicDisplay() {
-    if (!IS_LIVE_API) return;
+    if (!IS_LIVE_API) {
+      autoCompleteLocalBookings();
+      state.displayRefreshedAt = new Date().toISOString();
+      state.displayLoaded = true;
+      render();
+      return;
+    }
     try {
       const data = await apiCall("getPublicDisplayData");
-      if (data && data.bookings) {
-        state.displayBookings = data.bookings;
+      if (data && Array.isArray(data.bookings)) {
+        state.displayBookings = data.bookings.map(normalizeBooking);
+        state.displayRefreshedAt = data.refreshedAt || new Date().toISOString();
+        state.displayLoaded = true;
         render();
       }
     } catch (err) {
@@ -239,9 +402,13 @@
     state.token = "";
     state.isAuthenticated = false;
     state.bookingOtpVerified = false;
+    state.pendingNavToBook = false;
+    state.pendingBookSlot = null;
     state.role = "User";
     state.currentUserName = "Guest";
     state.currentUserEmail = "";
+    state.otpLogs = [];
+    state.auditLogs = [];
     state.view = "overview";
     localStorage.removeItem("vc_portal_session");
     if (showToast) toast("Signed out.");
@@ -268,7 +435,7 @@
     render();
     setTimeout(() => {
       if (state.toast && state.toast.msg === msg) { state.toast = null; render(); }
-    }, 4000);
+    }, 4500);
   }
 
   function queueEmail(to, subject, body, ccStr = "") {
@@ -283,21 +450,30 @@
     state.auditLogs.unshift({ ts, actor: state.currentUserEmail, role: state.role, action, target, detail });
   }
 
-  function activeBookingsOn(dateStr) {
-    return state.bookings
+  // Bookings that hold a slot on a date (Active, Pending, Completed; Cancelled & Rejected are open)
+  function holdingBookingsOn(dateStr, listOverride = null) {
+    const src = listOverride || state.bookings;
+    return src
       .filter(b => b.date === dateStr && (b.status === "Active" || b.status === "Pending" || b.status === "Completed"))
       .sort((a, b) => timeToMins(a.startTime) - timeToMins(b.startTime));
   }
 
   function confirmedOn(dateStr) {
-    return activeBookingsOn(dateStr).filter(b => b.status === "Active" || b.status === "Completed");
+    return holdingBookingsOn(dateStr).filter(b => b.status === "Active" || b.status === "Completed");
   }
 
-  function hasOverlap(dateStr, startStr, endStr, onlyConfirmed = true, ignoreId = null) {
+  // Resource-scoped conflict check: 1 Studio + 1 Hall + 1 Link Only simultaneously per slot.
+  // Blocks Active, Pending, AND Completed in the same resource lane.
+  function findConflict(dateStr, startStr, endStr, resourceBucket = null, ignoreId = null, listOverride = null) {
     const s1 = timeToMins(startStr);
     const e1 = timeToMins(endStr);
-    const list = onlyConfirmed ? confirmedOn(dateStr) : activeBookingsOn(dateStr);
-    return list.find(b => b.id !== ignoreId && s1 < timeToMins(b.endTime) && e1 > timeToMins(b.startTime)) || null;
+    const list = holdingBookingsOn(dateStr, listOverride);
+    return list.find(b => {
+      if (b.id === ignoreId) return false;
+      const bucket = b.resourceBucket || getResourceBucket(b.vcOption, b.category);
+      if (resourceBucket && bucket !== resourceBucket) return false;
+      return s1 < timeToMins(b.endTime) && e1 > timeToMins(b.startTime);
+    }) || null;
   }
 
   function getMetrics() {
@@ -312,12 +488,57 @@
       totalAllCount: state.priorAllTimeBaseCount + allDoneOrActive.length,
       yearCount: state.priorYearBaseCount + yearList.length,
       monthCount: monthList.length,
-      monthStudio: monthList.filter(b => b.vcOption === "Studio VC").length,
-      monthHall: monthList.filter(b => b.vcOption === "Hall VC").length,
-      monthLink: monthList.filter(b => b.vcOption === "Link Only").length,
+      monthStudio: monthList.filter(b => getResourceBucket(b.vcOption, b.category) === "Studio").length,
+      monthHall: monthList.filter(b => getResourceBucket(b.vcOption, b.category) === "Hall").length,
+      monthLink: monthList.filter(b => getResourceBucket(b.vcOption, b.category) === "Link Only").length,
       todayCount: todayList.length,
       pendingCount
     };
+  }
+
+  // --- Navigation & Auth Prompts ---
+  function requireLoginForBook(slotPayload = null) {
+    state.pendingNavToBook = true;
+    state.pendingBookSlot = slotPayload;
+    state.otpMode = "booking";
+    state.loginRole = "User";
+    state.otpStep = "email";
+    state.otpEmail = state.currentUserEmail || "";
+    state.otpError = "";
+    state.otpModal = true;
+    state.mobileMenu = false;
+    // Do NOT auto-send OTP; wait for user to fill email and submit
+    render();
+  }
+
+  function setView(v) {
+    if (v === "book" && !state.isAuthenticated) {
+      requireLoginForBook(null);
+      return;
+    }
+    state.view = v;
+    state.mobileMenu = false;
+    render();
+  }
+
+  function jumpToBookSlot(date, startTime, lane = null) {
+    if (date < TODAY) {
+      toast("Past dates cannot be booked. Please select today or a future date.", "error");
+      return;
+    }
+    const vcOpt = lane ? defaultVcOptionForLane(lane) : state.bookForm.vcOption;
+    if (!state.isAuthenticated) {
+      requireLoginForBook({ date, startTime, vcOption: vcOpt });
+      return;
+    }
+    state.bookForm.date = date;
+    state.bookForm.selectedSlots = [startTime];
+    if (lane) {
+      state.bookForm.vcOption = vcOpt;
+      enforceBookingConstraints(state.bookForm);
+    }
+    state.view = "book";
+    render();
   }
 
   // --- Actions ---
@@ -334,8 +555,8 @@
     state.currentUserName = u.name;
     state.currentUserEmail = u.email;
     state.otpEmail = u.email;
-    if (role === "User" && ["approvals", "users", "monitoring", "audit"].includes(state.view)) state.view = "overview";
-    if (role === "Monitoring Admin" && ["approvals", "users", "audit"].includes(state.view)) state.view = "monitoring";
+    if (role === "User" && ["approvals", "users", "monitoring", "audit", "otplogs"].includes(state.view)) state.view = "overview";
+    if (role === "Monitoring Admin" && ["approvals", "users", "audit", "otplogs"].includes(state.view)) state.view = "monitoring";
     render();
   }
 
@@ -345,20 +566,14 @@
     render();
   }
 
-  function jumpToBookSlot(date, startTime) {
-    if (date < TODAY) {
-      toast("Past dates cannot be booked. Please select today or a future date.", "error");
-      return;
-    }
-    state.bookForm.date = date;
-    state.bookForm.selectedSlots = [startTime];
-    state.view = "book";
-    render();
-  }
-
   function toggleBookSlot(slot) {
     const f = state.bookForm;
-    if (hasOverlap(f.date, slot, addMins(slot, 60), true)) return;
+    const bucket = getResourceBucket(f.vcOption, f.category);
+    const conflict = findConflict(f.date, slot, addMins(slot, 60), bucket);
+    if (conflict) {
+      toast(`${bucket} slot (${format12h(slot)}) is already ${conflict.status.toLowerCase()} ("${conflict.title}"). Please choose another slot or contact VC Admin.`, "error");
+      return;
+    }
     if (f.selectedSlots.includes(slot)) {
       f.selectedSlots = f.selectedSlots.filter(s => s !== slot);
     } else {
@@ -374,14 +589,25 @@
     } else {
       state.bookForm.date = val || TODAY;
     }
+    const bucket = getResourceBucket(state.bookForm.vcOption, state.bookForm.category);
     state.bookForm.selectedSlots = state.bookForm.selectedSlots.filter(
-      s => !hasOverlap(state.bookForm.date, s, addMins(s, 60), true)
+      s => !findConflict(state.bookForm.date, s, addMins(s, 60), bucket)
     );
     render();
   }
 
-  async function submitBookingRequest(e, bypassPendingPrompt = false) {
+  function dropConflictingSelectedSlots() {
+    const f = state.bookForm;
+    const bucket = getResourceBucket(f.vcOption, f.category);
+    f.selectedSlots = f.selectedSlots.filter(s => !findConflict(f.date, s, addMins(s, 60), bucket));
+  }
+
+  function submitBookingRequest(e) {
     if (e && e.preventDefault) e.preventDefault();
+    if (!state.isAuthenticated) {
+      requireLoginForBook(null);
+      return;
+    }
     const f = state.bookForm;
     if (!f.date || f.date < TODAY) {
       toast("Past dates cannot be booked. Please select today or a future date.", "error");
@@ -418,138 +644,122 @@
     }
 
     const weeks = Math.max(1, Math.min(4, Number(f.repeatWeeks) || 1));
-    if (!bypassPendingPrompt) {
-      const pendingHits = [];
-      for (let w = 0; w < weeks; w++) {
-        const dStr = addDaysISO(f.date, w * 7);
-        f.selectedSlots.forEach((slot) => {
-          const endT = addMins(slot, 60);
-          const ov = hasOverlap(dStr, slot, endT, false);
-          if (ov && ov.status === "Pending") {
-            pendingHits.push({ date: dStr, slot, endTime: endT, existingTitle: ov.title, bookedBy: ov.bookedBy });
-          }
-        });
-      }
-      if (pendingHits.length > 0) {
-        state.pendingSlotConfirmModal = { hits: pendingHits };
-        render();
-        return;
-      }
-    }
-    state.pendingSlotConfirmModal = null;
+    const bucket = getResourceBucket(f.vcOption, f.category);
 
-    // Ask User for OTP before booking, but NOT Admin (Admin already logged in via OTP)
-    if (!isAdminRole() && !state.bookingOtpVerified) {
-      state.otpMode = "booking";
-      state.otpStep = "email";
-      state.otpEmail = state.currentUserEmail || "";
-      state.otpError = "";
-      state.otpModal = true;
-      render();
+    // Strictly block ANY booked, pending, or completed slot in the SAME resource lane
+    const blocked = [];
+    for (let w = 0; w < weeks; w++) {
+      const dStr = addDaysISO(f.date, w * 7);
+      f.selectedSlots.forEach((slot) => {
+        const ov = findConflict(dStr, slot, addMins(slot, 60), bucket);
+        if (ov) blocked.push(`${formatDateDMY(dStr)} ${format12h(slot)} (${ov.status})`);
+      });
+    }
+    if (blocked.length > 0) {
+      toast(`${bucket} slot already booked/held on ${blocked[0]}. You cannot book this slot — please choose another slot or contact VC Admin.`, "error");
       return;
     }
 
-    const ccEmails = parseCcList(f.ccEmails).join(", ");
+    // Show confirmation prompt stating which registered email ID will receive the link & details
+    state.confirmBookingModal = {
+      date: f.date,
+      slots: [...f.selectedSlots],
+      repeatWeeks: weeks,
+      vcOption: f.category === "Physical meeting" ? "Physical" : f.vcOption,
+      resourceBucket: bucket,
+      category: f.category,
+      participants,
+      title: f.title.trim(),
+      ccEmails: parseCcList(f.ccEmails).join(", "),
+      clientLink: isClientLinkOption(f.vcOption) ? (f.clientLink || "").trim() : "",
+      notes: f.notes.trim()
+    };
+    render();
+  }
+
+  async function finalizeBookingSubmission() {
+    if (state.submitting || !state.confirmBookingModal) return;
+    const cm = state.confirmBookingModal;
+    state.submitting = true;
+    render();
 
     if (IS_LIVE_API) {
       try {
         const res = await apiCall("createBooking", {
-          date: f.date,
-          slots: f.selectedSlots,
-          repeatWeeks: weeks,
-          vcOption: f.category === "Physical meeting" ? "Physical" : f.vcOption,
-          category: f.category,
-          participants,
-          clientLink: isClientLinkOption(f.vcOption) ? (f.clientLink || "").trim() : "",
-          ccEmails,
-          title: f.title.trim(),
-          notes: f.notes.trim()
+          date: cm.date,
+          slots: cm.slots,
+          repeatWeeks: cm.repeatWeeks,
+          vcOption: cm.vcOption,
+          category: cm.category,
+          participants: cm.participants,
+          clientLink: cm.clientLink,
+          ccEmails: cm.ccEmails,
+          title: cm.title,
+          notes: cm.notes
         });
+        state.confirmBookingModal = null;
         await loadBootstrap();
-        toast(res.message || "Booking submitted.");
-        f.title = "";
-        f.notes = "";
-        f.clientLink = "";
-        f.ccEmails = "";
-        f.repeatWeeks = 1;
-        f.selectedSlots = [];
-        state.selectedDate = f.date;
+        toast(res.message || "VC booking submitted.");
+        state.bookForm.title = "";
+        state.bookForm.notes = "";
+        state.bookForm.clientLink = "";
+        state.bookForm.ccEmails = "";
+        state.bookForm.repeatWeeks = 1;
+        state.bookForm.selectedSlots = [];
+        state.selectedDate = cm.date;
         state.view = "overview";
-        render();
       } catch (err) {
         toast(err.message, "error");
+      } finally {
+        state.submitting = false;
+        render();
       }
       return;
     }
 
-    const targetDates = Array.from({ length: weeks }, (_, i) => addDaysISO(f.date, i * 7));
+    // Demo mode
     const createdIds = [];
-    let skippedConflicts = 0;
-    const effVcOption = f.category === "Physical meeting" ? "Physical" : f.vcOption;
-    const effClientLink = isClientLinkOption(effVcOption) ? (f.clientLink || "").trim() : "";
-
-    targetDates.forEach((dStr) => {
-      f.selectedSlots.forEach((slot) => {
+    for (let w = 0; w < cm.repeatWeeks; w++) {
+      const dStr = addDaysISO(cm.date, w * 7);
+      cm.slots.forEach((slot) => {
         const endTime = addMins(slot, 60);
-        if (hasOverlap(dStr, slot, endTime, true)) {
-          skippedConflicts++;
-          return;
+        if (findConflict(dStr, slot, endTime, cm.resourceBucket)) return;
+        let seq = state.bookings.length + 1;
+        let id = `#VC${dStr.replace(/-/g, "").slice(2)}${String(seq).padStart(2, "0")}`;
+        while (state.bookings.some(b => b.id === id)) {
+          seq++;
+          id = `#VC${dStr.replace(/-/g, "").slice(2)}${String(seq).padStart(2, "0")}`;
         }
-        const id = `#VC${dStr.replace(/-/g, "").slice(2)}${String(state.bookings.length + 1).padStart(2, "0")}`;
+        const autoConfirm = isAdminRole() && (cm.category !== "Zoho meet" || isClientLinkOption(cm.vcOption));
+        const meetLink = cm.clientLink || (autoConfirm && cm.category === "Gmeet" && !isClientLinkOption(cm.vcOption) ? randomMeetCode() : "");
+        const status = autoConfirm ? "Active" : "Pending";
+        state.bookings.unshift({
+          id, date: dStr, startTime: slot, endTime, title: cm.title,
+          category: cm.category, meetLink, vcOption: cm.vcOption, resourceBucket: cm.resourceBucket,
+          participants: cm.participants, ccEmails: cm.ccEmails,
+          bookedBy: state.currentUserName, email: state.currentUserEmail, status, notes: cm.notes, avReady: false, shiftedMins: 0
+        });
         createdIds.push(id);
-
-        if (isAdminRole() && (f.category !== "Zoho meet" || isClientLinkOption(effVcOption))) {
-          const meetLink = effClientLink || (f.category === "Gmeet" && !isClientLinkOption(effVcOption) ? randomMeetCode() : "");
-          state.bookings.unshift({
-            id, date: dStr, startTime: slot, endTime, title: f.title.trim(),
-            category: f.category, meetLink, vcOption: effVcOption, participants, ccEmails,
-            bookedBy: state.currentUserName, email: state.currentUserEmail, status: "Active", notes: f.notes.trim(), avReady: false, shiftedMins: 0
-          });
-          queueEmail(
-            state.currentUserEmail,
-            `Confirmed: ${f.title.trim()} [${f.category}]`,
-            meetLink
-              ? `Confirmed ${effVcOption} (${formatDateDMY(dStr)} ${format12h(slot)}). Link: ${meetLink}`
-              : `Allotted ${effVcOption} (${participants} participants) on ${formatDateDMY(dStr)} ${format12h(slot)}.`,
-            ccEmails
-          );
-          logAudit("BOOK_CONFIRM", id, `${effVcOption} · ${f.category} (${dStr} ${slot})`);
+        if (autoConfirm) {
+          queueEmail(state.currentUserEmail, `Confirmed: ${cm.title} [${cm.category}]`, `Booking ${id} confirmed for ${formatDateDMY(dStr)} ${format12h(slot)}.${meetLink ? ` Link: ${meetLink}` : ""}`, cm.ccEmails);
+          logAudit("BOOK_CONFIRM", id, `${cm.vcOption} · ${cm.category} (${dStr} ${slot})`);
         } else {
-          state.bookings.unshift({
-            id, date: dStr, startTime: slot, endTime, title: f.title.trim(),
-            category: f.category, meetLink: effClientLink, vcOption: effVcOption, participants, ccEmails,
-            bookedBy: state.currentUserName, email: state.currentUserEmail, status: "Pending", notes: f.notes.trim(), avReady: false, shiftedMins: 0
-          });
-          logAudit("BOOK_REQUEST", id, `${effVcOption} · ${f.category} (${dStr} ${slot})`);
+          logAudit("BOOK_SUBMIT", id, `${cm.vcOption} · ${cm.category} (${dStr} ${slot})`);
         }
       });
-    });
-
-    if (createdIds.length === 0) {
-      toast("All selected slot(s) are occupied. Please choose different slot(s).", "error");
-      return;
     }
-
-    if (isAdminRole() && f.category === "Zoho meet" && !isClientLinkOption(effVcOption) && createdIds.length === 1) {
-      openApproveModal(createdIds[0]);
-      return;
-    }
-
-    const skipNote = skippedConflicts > 0 ? ` (${skippedConflicts} conflicting slot(s) skipped)` : "";
-    toast(
-      isAdminRole() && (f.category !== "Zoho meet" || isClientLinkOption(effVcOption))
-        ? `Confirmed ${createdIds.length} slot(s) (${createdIds.join(", ")})${skipNote}.`
-        : `Submitted ${createdIds.length} request(s) (${createdIds.join(", ")}) to Pending queue${skipNote}.`
-    );
-
-    f.title = "";
-    f.notes = "";
-    f.clientLink = "";
-    f.ccEmails = "";
-    f.repeatWeeks = 1;
-    f.selectedSlots = [];
-    state.selectedDate = f.date;
+    state.bookings = sortBookingsLatestFirst(state.bookings);
+    state.confirmBookingModal = null;
+    state.submitting = false;
+    state.bookForm.title = "";
+    state.bookForm.notes = "";
+    state.bookForm.clientLink = "";
+    state.bookForm.ccEmails = "";
+    state.bookForm.repeatWeeks = 1;
+    state.bookForm.selectedSlots = [];
+    state.selectedDate = cm.date;
     state.view = "overview";
+    toast(createdIds.length ? `Booked ${createdIds.length} ${cm.resourceBucket} slot(s) (${createdIds.join(", ")}). Details will be emailed to ${state.currentUserEmail}.` : "No slots booked (already occupied/held).", createdIds.length ? "success" : "error");
     render();
   }
 
@@ -576,40 +786,19 @@
     const b = state.bookings.find(x => x.id === m.id);
     if (!b) return;
 
-    if (m.date < TODAY) {
-      toast("Cannot confirm a booking on a past date.", "error");
-      return;
-    }
+    if (m.date < TODAY) { toast("Cannot confirm a booking on a past date.", "error"); return; }
     const p = Number(m.participants);
-    if (!p || p < 1 || p > 250) {
-      toast("Participants must be between 1 and 250.", "error");
-      return;
-    }
-    if (m.category === "Physical meeting" && p > 50) {
-      toast("Physical meeting limit is 50 participants.", "error");
-      return;
-    }
-    if (p > 100 && m.category !== "Zoho meet") {
-      toast("For 101–250 participants, only Zoho meet is available.", "error");
-      return;
-    }
-    if (m.category === "Zoho meet" && !isClientLinkOption(m.vcOption) && !m.zohoLink.trim()) {
-      toast("Please enter the Zoho Meet link before confirming.", "error");
-      return;
-    }
+    if (!p || p < 1 || p > 250) { toast("Participants must be between 1 and 250.", "error"); return; }
+    if (m.category === "Physical meeting" && p > 50) { toast("Physical meeting limit is 50 participants.", "error"); return; }
+    if (p > 100 && !isClientLinkOption(m.vcOption) && m.category !== "Zoho meet") { toast("For 101–250 participants, only Zoho meet is available.", "error"); return; }
+    if (m.category === "Zoho meet" && !isClientLinkOption(m.vcOption) && !m.zohoLink.trim()) { toast("Please enter the Zoho Meet link before confirming.", "error"); return; }
 
     if (IS_LIVE_API) {
       try {
         const res = await apiCall("approveBooking", {
-          id: m.id,
-          date: m.date,
-          startTime: m.startTime,
-          vcOption: m.vcOption,
-          participants: p,
-          category: m.category,
-          ccEmails: parseCcList(m.ccEmails).join(", "),
-          zohoLink: m.zohoLink.trim(),
-          adminNote: m.adminNote.trim()
+          id: m.id, date: m.date, startTime: m.startTime, vcOption: m.vcOption,
+          participants: p, category: m.category, ccEmails: parseCcList(m.ccEmails).join(", "),
+          zohoLink: m.zohoLink.trim(), adminNote: m.adminNote.trim()
         });
         state.approveModal = null;
         await loadBootstrap();
@@ -621,63 +810,23 @@
     }
 
     const newEnd = addMins(m.startTime, 60);
-    const conflict = hasOverlap(m.date, m.startTime, newEnd, true, b.id);
+    const bucket = getResourceBucket(m.vcOption, m.category);
+    const conflict = findConflict(m.date, m.startTime, newEnd, bucket, b.id);
     if (conflict) {
-      toast(`Slot conflict on ${formatDateDMY(m.date)} ${format12h(m.startTime)} with "${conflict.title}".`, "error");
+      toast(`${bucket} conflict on ${formatDateDMY(m.date)} ${format12h(m.startTime)} with "${conflict.title}".`, "error");
       return;
     }
-
-    const slotEdited = (b.date !== m.date || b.startTime !== m.startTime || b.vcOption !== m.vcOption);
-    b.date = m.date;
-    b.startTime = m.startTime;
-    b.endTime = newEnd;
-    b.vcOption = m.vcOption;
-    b.participants = p;
-    b.category = m.category;
-    b.ccEmails = parseCcList(m.ccEmails).join(", ");
+    b.date = m.date; b.startTime = m.startTime; b.endTime = newEnd;
+    b.vcOption = m.vcOption; b.resourceBucket = bucket; b.participants = p;
+    b.category = m.category; b.ccEmails = parseCcList(m.ccEmails).join(", ");
     b.status = "Active";
-
-    if (m.category === "Physical meeting") {
-      b.meetLink = "";
-      queueEmail(
-        b.email,
-        `Approved: ${b.title} [Physical meeting]`,
-        `${slotEdited ? "Admin updated your slot & approved. " : ""}Physical VC Hall confirmed for ${formatDateDMY(b.date)} (${format12h(b.startTime)}–${format12h(b.endTime)}). ${b.participants} pax.`,
-        b.ccEmails
-      );
-      toast(`Approved ${b.id} and notified ${b.email}.`);
-    } else if (isClientLinkOption(b.vcOption)) {
-      b.meetLink = m.zohoLink.trim() || b.meetLink || "";
-      queueEmail(
-        b.email,
-        `Approved: ${b.title} [${b.vcOption}]`,
-        `${slotEdited ? "Admin updated your slot & approved. " : ""}Confirmed ${formatDateDMY(b.date)} (${format12h(b.startTime)}–${format12h(b.endTime)}). ${b.vcOption} · ${b.participants} pax.${b.meetLink ? ` Client Link: ${b.meetLink}` : " (Client link can be added later)"}`,
-        b.ccEmails
-      );
-      toast(`Approved ${b.id} (${b.vcOption}) and notified ${b.email}.`);
-    } else if (m.category === "Gmeet") {
-      b.meetLink = randomMeetCode();
-      queueEmail(
-        b.email,
-        `Approved & Gmeet Calendar Invite: ${b.title}`,
-        `${slotEdited ? "Admin updated your slot & approved. " : ""}Google Calendar event created for ${formatDateDMY(b.date)} (${format12h(b.startTime)}–${format12h(b.endTime)}). Option: ${b.vcOption} · ${b.participants} pax. Gmeet: ${b.meetLink}${m.adminNote ? ` | Note: ${m.adminNote}` : ""}`,
-        b.ccEmails
-      );
-      toast(`Approved ${b.id}! Calendar event + Gmeet link sent to ${b.email}.`);
-    } else {
-      b.meetLink = m.zohoLink.trim();
-      queueEmail(
-        b.email,
-        `Approved: ${b.title} [Zoho meet]`,
-        `${slotEdited ? "Admin updated your slot & approved. " : ""}Confirmed ${formatDateDMY(b.date)} (${format12h(b.startTime)}–${format12h(b.endTime)}). Option: ${b.vcOption} · ${b.participants} pax. Zoho Link: ${b.meetLink}${m.adminNote ? ` | Note: ${m.adminNote}` : ""}`,
-        b.ccEmails
-      );
-      toast(`Approved ${b.id} with Zoho Meet link and emailed ${b.email}.`);
-    }
-
+    b.meetLink = m.category === "Physical meeting" ? "" : (isClientLinkOption(m.vcOption) ? (m.zohoLink.trim() || b.meetLink || "") : (m.category === "Gmeet" ? randomMeetCode() : m.zohoLink.trim()));
+    queueEmail(b.email, `Approved: ${b.title} [${b.category}]`, `Confirmed ${formatDateDMY(b.date)} (${format12h(b.startTime)}–${format12h(b.endTime)}). ${b.meetLink ? `Link: ${b.meetLink}` : ""}`, b.ccEmails);
     logAudit("BOOK_CONFIRM", b.id, `${b.category} · ${b.vcOption} (${b.date} ${b.startTime})`);
+    state.bookings = sortBookingsLatestFirst(state.bookings);
     state.approveModal = null;
     state.selectedDate = b.date;
+    toast(`Approved ${b.id} and notified ${b.email}.`);
     render();
   }
 
@@ -685,13 +834,14 @@
     const b = state.bookings.find(x => x.id === id);
     if (!b) return;
     const baseDate = b.date < TODAY ? TODAY : b.date;
-    const nextOpen = BASE_SLOTS.find(s => !hasOverlap(baseDate, s, addMins(s, 60), true));
+    const bucket = getResourceBucket(b.vcOption, b.category);
+    const nextOpen = BASE_SLOTS.find(s => !findConflict(baseDate, s, addMins(s, 60), bucket, b.id));
     state.rejectModal = {
       id,
       suggestedDate: baseDate,
       suggestedTime: nextOpen || "17:00",
       ccEmails: b.ccEmails || "",
-      reason: "Requested slot is unavailable."
+      reason: "Selected slot is unavailable."
     };
     render();
   }
@@ -702,11 +852,8 @@
     if (IS_LIVE_API) {
       try {
         const res = await apiCall("rejectBooking", {
-          id: r.id,
-          suggestedDate: r.suggestedDate,
-          suggestedTime: r.suggestedTime,
-          ccEmails: parseCcList(r.ccEmails).join(", "),
-          reason: r.reason.trim()
+          id: r.id, suggestedDate: r.suggestedDate, suggestedTime: r.suggestedTime,
+          ccEmails: parseCcList(r.ccEmails).join(", "), reason: r.reason.trim()
         });
         state.rejectModal = null;
         await loadBootstrap();
@@ -716,19 +863,91 @@
       }
       return;
     }
-
     const b = state.bookings.find(x => x.id === r.id);
     if (!b) return;
     b.status = "Rejected";
-    queueEmail(
-      b.email,
-      `Not Allotted — Revised Time Suggested: ${b.title}`,
-      `Your request for ${formatDateDMY(b.date)} (${format12h(b.startTime)}–${format12h(b.endTime)}) could not be allotted (${r.reason}). Revised time: ${formatDateDMY(r.suggestedDate)} at ${format12h(r.suggestedTime)}.`,
-      r.ccEmails
-    );
+    queueEmail(b.email, `Not Allotted — Revised Time Suggested: ${b.title}`, `Reason: ${r.reason}. Revised time: ${formatDateDMY(r.suggestedDate)} at ${format12h(r.suggestedTime)}.`, r.ccEmails);
     logAudit("BOOK_REJECT", b.id, r.reason);
     state.rejectModal = null;
-    toast(`Rejected ${b.id}. Revised-time email sent to ${b.email}.`);
+    toast(`Rejected ${b.id}. Slot is now open for public booking.`);
+    render();
+  }
+
+  function openRescheduleModal(id) {
+    const b = state.bookings.find(x => x.id === id);
+    if (!b) return;
+    const baseDate = b.date < TODAY ? TODAY : b.date;
+    const vcOpt = b.category === "Physical meeting" ? "Physical meeting" : (VC_OPTIONS.includes(b.vcOption) ? b.vcOption : "Hall VC + Link");
+    const bucket = getResourceBucket(vcOpt, b.category);
+    const nextOpen = BASE_SLOTS.find(s => !findConflict(baseDate, s, addMins(s, 60), bucket, b.id));
+    state.rescheduleModal = {
+      id: b.id,
+      origStatus: b.status,
+      title: b.title,
+      date: baseDate,
+      startTime: nextOpen || "09:00",
+      vcOption: vcOpt,
+      category: b.category || "Gmeet",
+      participants: b.participants || 25,
+      ccEmails: b.ccEmails || "",
+      zohoLink: b.meetLink || "",
+      adminNote: ""
+    };
+    render();
+  }
+
+  async function confirmReschedule(e) {
+    e.preventDefault();
+    const m = state.rescheduleModal;
+    if (!m) return;
+    if (m.date < TODAY) { toast("Cannot reschedule to a past date.", "error"); return; }
+    const p = Number(m.participants) || 0;
+    if (p < 1 || p > 250) { toast("Participants must be between 1 and 250.", "error"); return; }
+    if (m.category === "Physical meeting" && p > 50) { toast("Physical meeting limit is 50 participants.", "error"); return; }
+    if (m.category === "Zoho meet" && !isClientLinkOption(m.vcOption) && !m.zohoLink.trim()) {
+      toast("Please enter the Zoho Meet link.", "error");
+      return;
+    }
+
+    if (IS_LIVE_API) {
+      try {
+        const res = await apiCall("rescheduleBooking", {
+          id: m.id, date: m.date, startTime: m.startTime,
+          vcOption: m.category === "Physical meeting" ? "Physical" : m.vcOption,
+          category: m.category, participants: p,
+          ccEmails: parseCcList(m.ccEmails).join(", "),
+          zohoLink: m.zohoLink.trim(), adminNote: m.adminNote.trim()
+        });
+        state.rescheduleModal = null;
+        await loadBootstrap();
+        toast(res.message || `Rescheduled ${m.id}.`);
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return;
+    }
+
+    const b = state.bookings.find(x => x.id === m.id);
+    if (!b) return;
+    const newEnd = addMins(m.startTime, 60);
+    const bucket = getResourceBucket(m.vcOption, m.category);
+    const conflict = findConflict(m.date, m.startTime, newEnd, bucket, b.id);
+    if (conflict) {
+      toast(`Target ${bucket} slot conflicts with "${conflict.title}". Choose another slot.`, "error");
+      return;
+    }
+    const oldStatus = b.status;
+    b.date = m.date; b.startTime = m.startTime; b.endTime = newEnd;
+    b.vcOption = m.category === "Physical meeting" ? "Physical" : m.vcOption;
+    b.resourceBucket = bucket; b.category = m.category; b.participants = p;
+    b.ccEmails = parseCcList(m.ccEmails).join(", ");
+    b.status = "Active"; b.avReady = false; b.shiftedMins = 0;
+    b.meetLink = m.category === "Physical meeting" ? "" : (isClientLinkOption(m.vcOption) ? (m.zohoLink.trim() || b.meetLink) : (m.category === "Gmeet" ? randomMeetCode() : m.zohoLink.trim()));
+    state.bookings = sortBookingsLatestFirst(state.bookings);
+    queueEmail(b.email, `Rescheduled: ${b.title} [${b.category}]`, `Revoked from ${oldStatus} and rescheduled to ${formatDateDMY(b.date)} ${format12h(b.startTime)} (${b.vcOption}).`, b.ccEmails);
+    logAudit("BOOK_REVOKE_RESCHEDULE", b.id, `${oldStatus} → Active (${b.date} ${b.startTime}, ${b.vcOption})`);
+    state.rescheduleModal = null;
+    toast(`Revoked & rescheduled ${b.id} to ${formatDateDMY(b.date)} ${format12h(b.startTime)}.`);
     render();
   }
 
@@ -737,7 +956,7 @@
       try {
         const res = await apiCall("cancelBooking", { id });
         await loadBootstrap();
-        toast(res.message || `Cancelled ${id}.`);
+        toast(res.message || `Cancelled ${id}. Slot is now open for public booking.`);
       } catch (err) {
         toast(err.message, "error");
       }
@@ -746,9 +965,9 @@
     const b = state.bookings.find(x => x.id === id);
     if (!b) return;
     b.status = "Cancelled";
-    queueEmail(b.email, `Cancelled by Admin: ${b.title}`, `Your booking on ${formatDateDMY(b.date)} (${format12h(b.startTime)}) was cancelled by Admin. Slot released.`, b.ccEmails || "");
+    queueEmail(b.email, `Cancelled by Admin: ${b.title}`, `Booking ${b.id} on ${formatDateDMY(b.date)} (${format12h(b.startTime)}) was cancelled. Slot released for public booking.`, b.ccEmails || "");
     logAudit("BOOK_CANCEL", b.id, `Cancelled by ${state.role}`);
-    toast(`Cancelled ${b.id}. Slot ${format12h(b.startTime)} released.`);
+    toast(`Cancelled ${b.id}. Slot ${format12h(b.startTime)} is now open for public booking.`);
     render();
   }
 
@@ -757,7 +976,7 @@
       try {
         const res = await apiCall("cancelBooking", { id });
         await loadBootstrap();
-        toast(res.message || `Cancelled ${id}.`);
+        toast(res.message || `Cancelled ${id}. Slot released.`);
       } catch (err) {
         toast(err.message, "error");
       }
@@ -770,9 +989,9 @@
       return;
     }
     b.status = "Cancelled";
-    queueEmail(b.email, `Self-Cancelled: ${b.title}`, `You cancelled your booking ${b.id} on ${formatDateDMY(b.date)} (${format12h(b.startTime)}). Slot released.`, b.ccEmails || "");
+    queueEmail(b.email, `Self-Cancelled: ${b.title}`, `You cancelled ${b.id} on ${formatDateDMY(b.date)} (${format12h(b.startTime)}). Slot released.`, b.ccEmails || "");
     logAudit("USER_SELF_CANCEL", b.id, `Cancelled by ${b.email}`);
-    toast(`Cancelled ${b.id}. Slot ${format12h(b.startTime)} released.`);
+    toast(`Cancelled ${b.id}. Slot released for public booking.`);
     render();
   }
 
@@ -795,36 +1014,56 @@
       }
       return;
     }
-
     const target = state.bookings.find(x => x.id === ex.id);
     if (!target) return;
     const delta = Number(ex.extraMins);
     const oldEnd = timeToMins(target.endTime);
+    const tBucket = getResourceBucket(target.vcOption, target.category);
     target.endTime = addMins(target.endTime, delta);
     target.shiftedMins = (target.shiftedMins || 0) + delta;
 
     const affected = state.bookings.filter(b =>
-      b.id !== target.id && b.date === target.date && (b.status === "Active" || b.status === "Pending") && timeToMins(b.startTime) >= oldEnd
+      b.id !== target.id && b.date === target.date &&
+      getResourceBucket(b.vcOption, b.category) === tBucket &&
+      (b.status === "Active" || b.status === "Pending") && timeToMins(b.startTime) >= oldEnd
     );
     affected.forEach(b => {
       const prev = `${format12h(b.startTime)}–${format12h(b.endTime)}`;
       b.startTime = addMins(b.startTime, delta);
       b.endTime = addMins(b.endTime, delta);
       b.shiftedMins = (b.shiftedMins || 0) + delta;
-      queueEmail(b.email, `Schedule Extended (+${delta} min): ${b.title}`, `Live meeting extended by Admin. Your slot shifted from ${prev} to ${format12h(b.startTime)}–${format12h(b.endTime)}.`, b.ccEmails || "");
+      queueEmail(b.email, `Schedule Extended (+${delta} min): ${b.title}`, `Live ${tBucket} meeting extended. Shifted from ${prev} to ${format12h(b.startTime)}–${format12h(b.endTime)}.`, b.ccEmails || "");
     });
-
-    queueEmail(target.email, `Live Meeting Extended (+${delta} min): ${target.title}`, `New end time: ${format12h(target.endTime)}.`, target.ccEmails || "");
-    logAudit("EXTEND_LIVE", target.id, `+${delta}m (${affected.length} shifted)`);
+    logAudit("EXTEND_LIVE", target.id, `+${delta}m (${tBucket}, ${affected.length} shifted)`);
     state.extendModal = null;
-    toast(`Extended live meeting +${delta}m. ${affected.length} later booking(s) shifted & users notified.`);
+    toast(`Extended live ${tBucket} meeting +${delta}m. ${affected.length} later booking(s) shifted.`);
     render();
   }
 
-  async function toggleAvReady(id) {
+  function openAvReadyModal(id) {
+    const b = state.bookings.find(x => x.id === id);
+    if (!b) return;
+    if (b.avReady) {
+      // Directly unmark AV Ready
+      submitAvReady(id, false, false, "");
+      return;
+    }
+    state.avReadyModal = {
+      id: b.id,
+      title: b.title,
+      email: b.email,
+      ccEmails: b.ccEmails || "",
+      notifyUsers: true,
+      avNote: ""
+    };
+    render();
+  }
+
+  async function submitAvReady(id, avReady, notifyUsers, avNote) {
     if (IS_LIVE_API) {
       try {
-        const res = await apiCall("toggleAvReady", { id });
+        const res = await apiCall("toggleAvReady", { id, avReady, notifyUsers, avNote });
+        state.avReadyModal = null;
         await loadBootstrap();
         toast(res.message || "AV readiness updated.");
       } catch (err) {
@@ -834,9 +1073,21 @@
     }
     const b = state.bookings.find(x => x.id === id);
     if (!b) return;
-    b.avReady = !b.avReady;
-    logAudit("AV_READY_TOGGLE", b.id, b.avReady ? "Marked AV Ready" : "Unmarked AV Ready");
+    b.avReady = avReady;
+    if (avReady && notifyUsers) {
+      queueEmail(b.email, `AV Ready: ${b.title} (${b.vcOption})`, `AV setup is ready for ${b.id}.${avNote ? ` Note: ${avNote}` : ""}`, b.ccEmails || "");
+    }
+    logAudit("AV_READY_TOGGLE", b.id, (avReady ? "AV Ready" : "Pending") + (avReady && notifyUsers ? " (emailed)" : ""));
+    state.avReadyModal = null;
+    toast(`${b.id} marked ${avReady ? "AV Ready" : "AV Pending"}${avReady && notifyUsers ? " & user notified" : ""}.`);
     render();
+  }
+
+  async function confirmAvReadyModal(e) {
+    e.preventDefault();
+    const m = state.avReadyModal;
+    if (!m) return;
+    await submitAvReady(m.id, true, Boolean(m.notifyUsers), (m.avNote || "").trim());
   }
 
   async function onboardUser(e) {
@@ -859,7 +1110,6 @@
       }
       return;
     }
-
     if (state.users.some(u => u.email === email)) { toast("Email already onboarded.", "error"); return; }
     const nextNum = state.users.reduce((max, u) => Math.max(max, parseInt(u.id.replace(/\D/g, ""), 10) || 0), 0) + 1;
     const id = `U-${String(nextNum).padStart(2, "0")}`;
@@ -873,11 +1123,7 @@
   async function bulkOnboardUsers(e) {
     e.preventDefault();
     const lines = (state.bulkUsersText || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    if (lines.length === 0) {
-      toast("Paste at least one user line (Name, email, Dept) or email.", "error");
-      return;
-    }
-
+    if (lines.length === 0) { toast("Paste at least one user line (Name, email, Section) or email.", "error"); return; }
     if (IS_LIVE_API) {
       try {
         const res = await apiCall("bulkOnboardUsers", { lines });
@@ -889,9 +1135,7 @@
       }
       return;
     }
-
-    let added = 0;
-    let skipped = 0;
+    let added = 0; let skipped = 0;
     lines.forEach(line => {
       const parts = line.split(",").map(p => p.trim());
       let name = "", email = "", dept = "General";
@@ -899,14 +1143,9 @@
         email = parts[0].toLowerCase();
         name = email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
       } else if (parts.length >= 2) {
-        name = parts[0];
-        email = parts[1].toLowerCase();
-        dept = parts[2] || "General";
+        name = parts[0]; email = parts[1].toLowerCase(); dept = parts[2] || "General";
       }
-      if (!email || !email.includes("@") || state.users.some(u => u.email.toLowerCase() === email)) {
-        skipped++;
-        return;
-      }
+      if (!email || !email.includes("@") || state.users.some(u => u.email.toLowerCase() === email)) { skipped++; return; }
       const nextNum = state.users.reduce((max, u) => Math.max(max, parseInt(u.id.replace(/\D/g, ""), 10) || 0), 0) + 1;
       state.users.push({ id: `U-${String(nextNum).padStart(2, "0")}`, name: name || email, email, dept, role: "User", status: "Active" });
       added++;
@@ -925,10 +1164,7 @@
 
   function openEditUserModal(id) {
     const u = state.users.find(x => x.id === id);
-    if (!u || !canManageTargetUser(u)) {
-      toast("Only SuperAdmin can edit admin accounts.", "error");
-      return;
-    }
+    if (!u || !canManageTargetUser(u)) { toast("Only SuperAdmin can edit admin accounts.", "error"); return; }
     state.editUserModal = { id: u.id, name: u.name, email: u.email, dept: u.dept || "General", role: u.role, status: u.status };
     render();
   }
@@ -947,22 +1183,14 @@
       }
       return;
     }
-
     const u = state.users.find(x => x.id === m.id);
     if (!u) return;
     const email = m.email.trim().toLowerCase();
-    if (!m.name.trim() || !email) return;
-    if (state.users.some(x => x.id !== u.id && x.email.toLowerCase() === email)) {
-      toast("Another user already uses this email.", "error");
-      return;
-    }
-    u.name = m.name.trim();
-    u.email = email;
-    u.dept = m.dept.trim() || "General";
+    if (state.users.some(x => x.id !== u.id && x.email.toLowerCase() === email)) { toast("Another user already uses this email.", "error"); return; }
+    u.name = m.name.trim(); u.email = email; u.dept = m.dept.trim() || "General";
     if (state.role === "SuperAdmin") u.role = m.role;
     u.status = m.status;
     state.editUserModal = null;
-    logAudit("USER_EDIT", u.id, `${u.name} (${u.email}, ${u.role}, ${u.status})`);
     toast(`Updated user ${u.name}.`);
     render();
   }
@@ -982,21 +1210,14 @@
       return;
     }
     u.status = nextStatus;
-    logAudit("USER_EDIT", u.id, `Status -> ${nextStatus}`);
     render();
   }
 
   function openDeleteUserModal(id) {
     const u = state.users.find(x => x.id === id);
     if (!u) return;
-    if (!canManageTargetUser(u)) {
-      toast("Only SuperAdmin can delete admin accounts.", "error");
-      return;
-    }
-    if (u.email.toLowerCase() === state.currentUserEmail.toLowerCase()) {
-      toast("You cannot delete your own active account.", "error");
-      return;
-    }
+    if (!canManageTargetUser(u)) { toast("Only SuperAdmin can delete admin accounts.", "error"); return; }
+    if (u.email.toLowerCase() === state.currentUserEmail.toLowerCase()) { toast("You cannot delete your own active account.", "error"); return; }
     state.deleteUserModal = { id: u.id, name: u.name, email: u.email, role: u.role };
     render();
   }
@@ -1016,26 +1237,25 @@
       return;
     }
     state.users = state.users.filter(u => u.id !== d.id);
-    logAudit("USER_DELETE", d.id, `${d.name} (${d.email})`);
     state.deleteUserModal = null;
-    toast(`Deleted user ${d.name} (${d.email}).`);
+    toast(`Deleted user ${d.name}.`);
     render();
   }
 
+  // --- OTP & Password Auth ---
   async function sendOtp() {
-    const isRoleLogin = state.otpMode === "login";
-    let email = "";
-    let role = "";
+    const isBookingMode = state.otpMode === "booking";
+    const selectedRole = isBookingMode ? "User" : (document.getElementById("login-role")?.value || state.loginRole || "User");
+    state.loginRole = selectedRole;
+    const useEmailInput = isBookingMode || selectedRole === "User";
 
-    if (isRoleLogin) {
-      role = document.getElementById("login-role")?.value || state.loginRole || "SuperAdmin";
-      state.loginRole = role;
-    } else {
+    let email = "";
+    if (useEmailInput) {
       const el = document.getElementById("otp-email");
       email = (el ? el.value : state.otpEmail).trim().toLowerCase();
       state.otpEmail = email;
       if (!email || !email.includes("@")) {
-        state.otpError = "Please enter a valid work email.";
+        state.otpError = "Please enter your valid registered email ID.";
         render();
         return;
       }
@@ -1043,7 +1263,7 @@
 
     if (IS_LIVE_API) {
       try {
-        const res = await apiCall("requestOtp", isRoleLogin ? { role } : { email });
+        const res = await apiCall("requestOtp", useEmailInput ? { email } : { role: selectedRole });
         state.otpError = "";
         if (res.email) state.otpEmail = res.email;
         if (res.authMethod === "password") {
@@ -1061,28 +1281,62 @@
       return;
     }
 
-    const user = isRoleLogin
-      ? state.users.find(u => u.role === role && u.status === "Active")
-      : state.users.find(u => u.email === email);
+    const user = useEmailInput
+      ? state.users.find(u => u.email.toLowerCase() === email)
+      : state.users.find(u => u.role === selectedRole && u.status === "Active");
 
     if (!user) {
-      state.otpError = isRoleLogin
-        ? `No active account found for role: ${role}.`
-        : "Email is not registered. Please contact VC Admin to register your email.";
+      state.otpError = useEmailInput
+        ? "Email is not registered. Please contact VC Admin for registration."
+        : `No active account found for role: ${selectedRole}.`;
       render();
       return;
     }
-    if (user.status !== "Active") { state.otpError = "Account is Suspended."; render(); return; }
+    if (user.status !== "Active") { state.otpError = "Account is Suspended. Contact VC Admin."; render(); return; }
     state.otpEmail = user.email;
     state.otpError = "";
-    if (user.role === "VC Admin") {
-      state.otpStep = "password";
+    if (user.role === "VC Admin") { state.otpStep = "password"; render(); return; }
+    state.otpCode = String(Math.floor(100000 + Math.random() * 900000));
+    state.otpStep = "code";
+    state.otpLogs.unshift({ email: user.email, otpCode: state.otpCode, expiresAt: new Date(Date.now() + 600000).toISOString(), attempts: 0, used: false, createdAt: new Date().toISOString() });
+    queueEmail(user.email, `Login OTP: ${state.otpCode}`, `Your one-time login code is ${state.otpCode}.`);
+    render();
+  }
+
+  async function finishSignIn(user, token) {
+    state.token = token || state.token;
+    state.isAuthenticated = true;
+    state.bookingOtpVerified = true;
+    state.role = user.role;
+    state.currentUserName = user.name;
+    state.currentUserEmail = user.email;
+    state.otpModal = false;
+    state.otpStep = "email";
+    state.otpError = "";
+    if (token) {
+      localStorage.setItem("vc_portal_session", JSON.stringify({ token, user }));
+    }
+    if (IS_LIVE_API) {
+      await loadBootstrap();
+    }
+    if (state.pendingNavToBook) {
+      const ps = state.pendingBookSlot;
+      state.pendingNavToBook = false;
+      state.pendingBookSlot = null;
+      if (ps) {
+        state.bookForm.date = ps.date;
+        state.bookForm.selectedSlots = [ps.startTime];
+        if (ps.vcOption) {
+          state.bookForm.vcOption = ps.vcOption;
+          enforceBookingConstraints(state.bookForm);
+        }
+      }
+      state.view = "book";
+      toast(`Signed in as ${user.name}. Ready to book VC.`);
       render();
       return;
     }
-    state.otpCode = String(Math.floor(100000 + Math.random() * 900000));
-    state.otpStep = "code";
-    queueEmail(user.email, `Login OTP: ${state.otpCode}`, `Your one-time login code for VC Hall booking Portal is ${state.otpCode}.`);
+    toast(`Signed in as ${user.name} (${user.role})`);
     render();
   }
 
@@ -1092,113 +1346,72 @@
     if (IS_LIVE_API) {
       try {
         const res = await apiCall("verifyPassword", { email: state.otpEmail, password });
-        const wasBooking = state.otpMode === "booking";
-        state.token = res.token;
-        state.isAuthenticated = true;
-        state.role = res.user.role;
-        state.currentUserName = res.user.name;
-        state.currentUserEmail = res.user.email;
-        state.otpModal = false;
-        state.otpStep = "email";
-        state.otpError = "";
-        localStorage.setItem("vc_portal_session", JSON.stringify({ token: res.token, user: res.user }));
-        await loadBootstrap();
-        if (wasBooking) {
-          state.bookingOtpVerified = true;
-          await submitBookingRequest(null, true);
-        } else {
-          toast(`Signed in as ${res.user.name} (${res.user.role})`);
-        }
+        await finishSignIn(res.user, res.token);
       } catch (err) {
         state.otpError = err.message;
         render();
       }
       return;
     }
-
     if (password !== "VCAdmin@2026") { state.otpError = "Incorrect VC Admin password."; render(); return; }
-    const user = state.users.find(u => u.email === state.otpEmail);
-    state.otpModal = false;
-    state.otpStep = "email";
-    if (user) {
-      state.isAuthenticated = true;
-      state.role = user.role;
-      state.currentUserName = user.name;
-      state.currentUserEmail = user.email;
-      toast(`Signed in as ${user.name} (${user.role})`);
-    }
-    render();
+    const user = state.users.find(u => u.email.toLowerCase() === state.otpEmail.toLowerCase());
+    if (user) await finishSignIn(user, "");
   }
 
   async function verifyOtp() {
     const entered = (document.getElementById("otp-code")?.value || "").trim();
+    if (!entered) { state.otpError = "Please enter the 6-digit OTP."; render(); return; }
     if (IS_LIVE_API) {
       try {
         const res = await apiCall("verifyOtp", { email: state.otpEmail, otp: entered });
-        const wasBooking = state.otpMode === "booking";
-        state.token = res.token;
-        state.isAuthenticated = true;
-        state.role = res.user.role;
-        state.currentUserName = res.user.name;
-        state.currentUserEmail = res.user.email;
-        state.otpModal = false;
-        state.otpStep = "email";
-        state.otpError = "";
-        localStorage.setItem("vc_portal_session", JSON.stringify({ token: res.token, user: res.user }));
-        await loadBootstrap();
-        if (wasBooking) {
-          state.bookingOtpVerified = true;
-          await submitBookingRequest(null, true);
-        } else {
-          toast(`Signed in as ${res.user.name} (${res.user.role})`);
-        }
+        await finishSignIn(res.user, res.token);
       } catch (err) {
         state.otpError = err.message;
         render();
       }
       return;
     }
-
     if (entered !== state.otpCode) { state.otpError = "Incorrect OTP. Please retry."; render(); return; }
-    const user = state.users.find(u => u.email === state.otpEmail);
-    const wasBooking = state.otpMode === "booking";
-    state.otpModal = false;
-    state.otpStep = "email";
-    if (user) {
-      state.isAuthenticated = true;
-      state.role = user.role;
-      state.currentUserName = user.name;
-      state.currentUserEmail = user.email;
-      if (wasBooking) {
-        state.bookingOtpVerified = true;
-        await submitBookingRequest(null, true);
-        return;
-      }
-      toast(`Signed in as ${user.name} (${user.role})`);
-    }
-    render();
+    const user = state.users.find(u => u.email.toLowerCase() === state.otpEmail.toLowerCase());
+    if (user) await finishSignIn(user, "");
+  }
+
+  // --- History Filtering ---
+  function getFilteredHistory() {
+    const q = state.historySearch.toLowerCase();
+    return sortBookingsLatestFirst(state.bookings).filter(b => {
+      const yr = String(b.date || "").slice(0, 4);
+      const mo = String(b.date || "").slice(5, 7);
+      const my = state.historyYear === "All" || yr === state.historyYear;
+      const mm = state.historyMonth === "All" || mo === state.historyMonth;
+      const mf =
+        state.historyFilter === "All" ||
+        b.category === state.historyFilter ||
+        b.vcOption === state.historyFilter ||
+        b.resourceBucket === state.historyFilter ||
+        getResourceBucket(b.vcOption, b.category) === state.historyFilter ||
+        b.status === state.historyFilter;
+      const mq = !q || String(b.title || "").toLowerCase().includes(q) || String(b.bookedBy || "").toLowerCase().includes(q) || String(b.id || "").toLowerCase().includes(q);
+      return my && mm && mf && mq;
+    });
   }
 
   function exportHistoryCsv() {
-    const q = state.historySearch.toLowerCase();
-    const filtered = state.bookings.filter(b => {
-      const mf = state.historyFilter === "All" || b.category === state.historyFilter || b.vcOption === state.historyFilter || b.status === state.historyFilter;
-      const mq = !q || b.title.toLowerCase().includes(q) || b.bookedBy.toLowerCase().includes(q) || b.id.toLowerCase().includes(q);
-      return mf && mq;
-    });
+    const filtered = getFilteredHistory();
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const header = ["Booking ID", "Date", "Start", "End", "VC Option", "Category", "Participants", "Subject", "Host", "Status", "CC Emails", "Meeting Link"];
+    const header = ["Booking ID", "Date", "Start", "End", "Resource", "VC Option", "Category", "Participants", "Subject", "Host", "Status", "CC Emails", "Meeting Link"];
     const rows = filtered.map(b => [
       b.id, formatDateDMY(b.date), format12h(b.startTime), format12h(b.endTime),
-      b.vcOption, b.category, b.participants, b.title, b.bookedBy, b.status,
-      b.ccEmails || "", canViewMeetingLink(b) ? (b.meetLink || "") : "Restricted"
+      getResourceBucket(b.vcOption, b.category), b.vcOption, b.category, b.participants,
+      b.title, b.bookedBy, b.status, b.ccEmails || "",
+      canViewMeetingLink(b) ? (b.meetLink || "") : "Restricted"
     ].map(esc).join(","));
     const csv = [header.map(esc).join(","), ...rows].join("\r\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `vc-hall-bookings-${TODAY}.csv`;
+    a.download = `vcr-portal-bookings-${TODAY}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1210,8 +1423,10 @@
     state.displayMode = enable;
     if (enable) {
       window.location.hash = "display";
-      if (IS_LIVE_API) loadPublicDisplay();
+      startDisplayTimers();
+      loadPublicDisplay();
     } else {
+      stopDisplayTimers();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       history.replaceState(null, "", window.location.pathname + window.location.search);
     }
@@ -1228,9 +1443,7 @@
 
   function appendCcEmail(email, targetObj) {
     const existing = parseCcList(targetObj.ccEmails);
-    if (!existing.includes(email.toLowerCase())) {
-      existing.push(email.toLowerCase());
-    }
+    if (!existing.includes(email.toLowerCase())) existing.push(email.toLowerCase());
     targetObj.ccEmails = existing.join(", ");
     render();
   }
@@ -1244,7 +1457,21 @@
       Rejected: "bg-[#EF4444] text-white",
       Cancelled: "bg-[#94A3B8] text-white"
     };
-    return `<span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${styles[status] || 'bg-slate-500 text-white'}">${escapeHtml(status)}</span>`;
+    return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${styles[status] || 'bg-slate-500 text-white'}">${escapeHtml(status)}</span>`;
+  }
+
+  function laneChip(lane, booking) {
+    const short = lane === "Link Only" ? "Link" : lane;
+    if (!booking) {
+      return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#10B981]/15 text-[#10B981]">${short}: Free</span>`;
+    }
+    const cls = booking.status === "Pending"
+      ? "bg-[#F59E0B]/20 text-[#D97706]"
+      : booking.status === "Completed"
+        ? "bg-[#64748B]/20 text-[#64748B]"
+        : "bg-[#EF4444]/15 text-[#EF4444]";
+    const lbl = booking.status === "Pending" ? "Hold" : booking.status === "Completed" ? "Done" : "Booked";
+    return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${cls}">${short}: ${lbl}</span>`;
   }
 
   function formatShareInvite(b) {
@@ -1292,10 +1519,7 @@
       return;
     }
     const b = state.bookings.find(x => x.id === lm.id);
-    if (b) {
-      b.meetLink = meetLink;
-      logAudit("CLIENT_LINK_UPDATE", b.id, meetLink || "Cleared");
-    }
+    if (b) b.meetLink = meetLink;
     state.linkModal = null;
     toast(`Client meeting link updated for ${lm.id}.`);
     render();
@@ -1311,9 +1535,7 @@
         return `
           <div class="flex flex-wrap items-center gap-2 mt-0.5">
             ${b.meetLink ? `<span class="text-xs text-[var(--text-id)] truncate font-medium">${escapeHtml(b.meetLink)}</span>` : `<span class="text-xs text-[var(--text-muted)]">Client link pending</span>`}
-            <button type="button" onclick="VC.openLinkModal('${b.id}')" class="px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[#5B6DF6]/40 text-[#5B6DF6] hover:bg-[var(--bg-hover)]">
-              ${b.meetLink ? "✏ Edit Link" : "🔗 Add Link"}
-            </button>
+            <button type="button" onclick="VC.openLinkModal('${b.id}')" class="px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[#5B6DF6]/40 text-[#5B6DF6] hover:bg-[var(--bg-hover)]">${b.meetLink ? "✏ Edit Link" : "🔗 Add Link"}</button>
           </div>
         `;
       }
@@ -1332,54 +1554,11 @@
     `;
   }
 
-  function renderLoginScreen() {
-    return `
-      <div class="min-h-screen flex items-center justify-center p-5" style="background: var(--bg-page); color: var(--text-main)">
-        <div class="w-full max-w-md space-y-5">
-          <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl overflow-hidden shadow-lg">
-            <div class="grad-banner px-6 py-6 text-white flex items-center justify-between">
-              <div>
-                <h1 class="text-xl font-bold">${escapeHtml(CFG.PORTAL_TITLE || "VC Hall booking Portal")}</h1>
-                <p class="text-sm text-white/90 mt-0.5">OTP-Only Login for Onboarded Users</p>
-              </div>
-              <button onclick="toggleTheme()" class="px-3 py-1.5 rounded-full bg-white/20 text-xs font-semibold">
-                ${state.theme === "dark" ? "☀ Light" : "🌙 Dark"}
-              </button>
-            </div>
-            <div class="p-6 space-y-4 text-sm">
-              ${state.otpStep === "email" ? `
-                <div>
-                  <label class="font-semibold block mb-2">Work Email</label>
-                  <input id="otp-email" type="email" value="${escapeHtml(state.otpEmail)}" placeholder="name@organization.org" class="ui-field w-full px-4 py-2.5 rounded-full border" />
-                </div>
-                ${state.otpError ? `<div class="text-[#EF4444] font-medium">${escapeHtml(state.otpError)}</div>` : ""}
-                <button onclick="VC.sendOtp()" class="w-full grad-cta text-white py-3 rounded-full font-semibold">Send 6-Digit OTP</button>
-              ` : `
-                <div class="p-3 rounded-xl bg-[#6366F1]/15">Enter the 6-digit OTP sent to <strong>${escapeHtml(state.otpEmail)}</strong>.</div>
-                <input id="otp-code" type="text" maxlength="6" placeholder="6-digit OTP" class="ui-field w-full px-4 py-2.5 rounded-full font-mono tracking-widest border" />
-                ${state.otpError ? `<div class="text-[#EF4444] font-medium">${escapeHtml(state.otpError)}</div>` : ""}
-                <div class="flex gap-2">
-                  <button onclick="VC.backToEmail()" class="px-4 py-2.5 rounded-full border border-[var(--border-input)]">Back</button>
-                  <button onclick="VC.verifyOtp()" class="flex-1 grad-cta text-white py-2.5 rounded-full font-semibold">Verify & Sign In</button>
-                </div>
-              `}
-            </div>
-          </div>
-
-          <div class="text-center">
-            <button onclick="VC.toggleDisplayMode(true)" class="px-5 py-2.5 rounded-full border border-[#009AA8]/40 bg-[var(--bg-card)] text-[var(--text-id)] text-sm font-semibold hover:bg-[var(--bg-hover)]">
-              📺 Open Public VC Display (No Login)
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
+  // --- Layout ---
   function renderTopHeader() {
     const topLinks = [
-      { id: "overview", label: "Dashboard" },
-      { id: "book", label: isAdminRole() ? "Book VC Hall" : "Request Booking" },
+      { id: "overview", label: "Overview" },
+      { id: "book", label: "Book VC" },
       { id: "history", label: "Meeting History" }
     ];
     return `
@@ -1391,8 +1570,11 @@
               Menu
             </button>
             <div class="flex items-center gap-3 shrink-0">
-              <div class="w-9 h-9 rounded-xl grad-pill text-white flex items-center justify-center text-sm font-bold shadow-sm">VC</div>
-              <h1 class="text-base sm:text-lg font-bold tracking-tight truncate" style="color: var(--topbar-text)">${escapeHtml(CFG.PORTAL_TITLE || "VC Hall booking Portal")}</h1>
+              <div class="w-10 h-10 rounded-xl grad-pill text-white flex items-center justify-center text-xs font-extrabold tracking-wider shadow-sm">VCR</div>
+              <div class="min-w-0 leading-tight">
+                <h1 class="text-base sm:text-lg font-bold tracking-tight truncate" style="color: var(--topbar-text)">${escapeHtml(CFG.PORTAL_TITLE || "VCR Portal")}</h1>
+                <div class="text-[11px] font-medium truncate text-[var(--text-muted)]">Video Conference Reservation Portal</div>
+              </div>
             </div>
             <nav class="hidden lg:flex items-center gap-6">
               ${topLinks.map(l => `
@@ -1418,7 +1600,7 @@
                 Sign Out
               </button>
             ` : `
-              <button onclick="VC.openOtpModal('login')" title="Login (OTP / VC Admin Password)"
+              <button onclick="VC.openOtpModal('login')" title="Login (User / Admin)"
                 class="px-4 py-1.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-input)] flex items-center justify-center text-sm font-semibold text-[#5B6DF6] hover:opacity-90">
                 🔑 Login
               </button>
@@ -1432,14 +1614,16 @@
   function renderSidebar() {
     const pendingCount = state.bookings.filter(b => b.status === "Pending").length;
     const mailCount = visibleEmails().length;
+    // Overview tab is FIRST
     const items = [
-      { id: "book", label: isAdminRole() ? "Book VC Hall" : "Request Booking", icon: "🔍" },
       { id: "overview", label: "Overview", icon: "⊞" },
+      { id: "book", label: "Book VC", icon: "🔍" },
       { id: "history", label: "Meeting History", icon: "🎫" }
     ];
     if (isAdminRole()) {
       items.push({ id: "approvals", label: `Approvals (${pendingCount})`, icon: "✓" });
       items.push({ id: "users", label: "Onboard Users", icon: "👥" });
+      items.push({ id: "otplogs", label: `OTP Logs (${state.otpLogs.length})`, icon: "🔐" });
     }
     if (state.isAuthenticated && state.role !== "User") {
       items.push({ id: "monitoring", label: "Live & AV Monitor", icon: "📡" });
@@ -1472,6 +1656,7 @@
             <div class="px-4 py-2 text-sm text-[var(--text-main)]">
               <div class="font-medium truncate">👤 ${escapeHtml(state.currentUserName)}</div>
               <div class="text-xs text-[var(--text-muted)] truncate pl-5">${escapeHtml(state.role)}</div>
+              ${state.currentUserEmail ? `<div class="text-[11px] text-[var(--text-muted)] truncate pl-5">${escapeHtml(state.currentUserEmail)}</div>` : ""}
             </div>
           </div>
         </div>
@@ -1479,9 +1664,9 @@
     `;
   }
 
+  // --- Views ---
   function renderOverview() {
     const m = getMetrics();
-    const dayBookings = activeBookingsOn(state.selectedDate);
     const pendingList = state.bookings.filter(b => b.status === "Pending");
     const isToday = state.selectedDate === TODAY;
     const isPastDate = state.selectedDate < TODAY;
@@ -1495,7 +1680,7 @@
     for (let i = 0; i < firstDay; i++) cells += `<div class="h-9"></div>`;
     for (let day = 1; day <= daysInMonth; day++) {
       const dStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-      const hasB = activeBookingsOn(dStr).length > 0;
+      const hasB = holdingBookingsOn(dStr).length > 0;
       const sel = state.selectedDate === dStr;
       const tod = dStr === TODAY;
       const past = dStr < TODAY;
@@ -1509,32 +1694,23 @@
       `;
     }
 
-    const rows = [];
-    dayBookings.forEach(b => rows.push({ kind: "booking", startMins: timeToMins(b.startTime), data: b }));
-    BASE_SLOTS.forEach(slot => {
-      const sM = timeToMins(slot);
-      const eM = sM + 60;
-      if (!dayBookings.some(b => sM < timeToMins(b.endTime) && eM > timeToMins(b.startTime))) {
-        rows.push({ kind: "free", startMins: sM, slot, end: addMins(slot, 60) });
-      }
-    });
-    rows.sort((a, b) => a.startMins - b.startMins);
+    const recentSix = sortBookingsLatestFirst(state.bookings).slice(0, 6);
 
     return `
       <div class="space-y-7">
         ${!IS_LIVE_API ? `
-          <div class="px-4 py-2.5 rounded-xl bg-[#5B6DF6]/10 border border-[#5B6DF6]/30 text-xs text-[var(--text-main)] flex flex-wrap items-center justify-between gap-2">
-            <span><strong>Demo Mode:</strong> Running with local sample data. Set <code class="font-mono">APPS_SCRIPT_URL</code> in <code class="font-mono">config.js</code> for live Google Sheets + Calendar + OTP emails.</span>
+          <div class="px-4 py-2.5 rounded-xl bg-[#5B6DF6]/10 border border-[#5B6DF6]/30 text-xs text-[var(--text-main)]">
+            <strong>Demo Mode:</strong> Running with local sample data. Set <code class="font-mono">APPS_SCRIPT_URL</code> in <code class="font-mono">config.js</code> for live Google Sheets + Calendar + OTP emails.
           </div>
         ` : ""}
 
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 class="text-2xl font-bold text-[var(--text-main)]">Welcome ${escapeHtml(state.currentUserName)},</h2>
-            <p class="text-sm text-[var(--text-muted)] mt-1">1-hour slots · Only one VC option active simultaneously</p>
+            <p class="text-sm text-[var(--text-muted)] mt-1">1-hour slots · Simultaneous capacity per slot: <strong>1 Studio · 1 Hall · 1 Link Only</strong></p>
           </div>
           <button onclick="VC.setView('book')" class="grad-cta text-white px-5 py-2.5 rounded-full text-sm font-semibold shadow-sm hover:opacity-95">
-            ${isAdminRole() ? "+ Book VC Hall" : "+ Request Booking"}
+            + Book VC
           </button>
         </div>
 
@@ -1560,7 +1736,7 @@
             <div class="mt-1 text-xs text-[var(--text-muted)]">${formatDateDMY(TODAY)}</div>
           </div>
           <div class="bg-[var(--bg-card)] border border-[#F59E0B]/40 rounded-2xl p-5">
-            <div class="text-sm text-[var(--text-muted)]">Pending Requests</div>
+            <div class="text-sm text-[var(--text-muted)]">Pending Bookings</div>
             <div class="mt-1.5 text-3xl font-bold text-[#F59E0B] tabular-nums">${m.pendingCount}</div>
             <div class="mt-1 text-xs">${isAdminRole() ? `<button onclick="VC.setView('approvals')" class="text-[#5B6DF6] font-medium hover:underline">Review queue →</button>` : `<span class="text-[var(--text-muted)]">Listed below</span>`}</div>
           </div>
@@ -1570,12 +1746,12 @@
           <div class="px-5 py-3.5 border-b border-[var(--border-ui)] bg-[var(--bg-subtle)] flex items-center justify-between">
             <div class="flex items-center gap-2.5">
               <span class="w-2.5 h-2.5 rounded-full bg-[#F59E0B]"></span>
-              <h3 class="text-base font-bold text-[var(--text-main)]">Pending Requests (${pendingList.length})</h3>
+              <h3 class="text-base font-bold text-[var(--text-main)]">Pending Approvals (${pendingList.length})</h3>
             </div>
             ${isAdminRole() && pendingList.length > 0 ? `<button onclick="VC.setView('approvals')" class="text-sm font-medium text-[#5B6DF6] hover:underline">Open Full Queue →</button>` : ""}
           </div>
           <div class="p-5">
-            ${pendingList.length === 0 ? `<p class="text-sm text-[var(--text-muted)]">No pending requests right now.</p>` : `
+            ${pendingList.length === 0 ? `<p class="text-sm text-[var(--text-muted)]">No pending bookings right now.</p>` : `
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 ${pendingList.map(b => `
                   <div class="p-4 rounded-xl border border-[var(--border-ui)] bg-[var(--bg-subtle)]/60 flex flex-col justify-between gap-3">
@@ -1586,7 +1762,7 @@
                       </div>
                       <div class="text-base font-semibold text-[var(--text-main)]">${escapeHtml(b.title)}</div>
                       <div class="text-sm text-[var(--text-muted)]">📅 ${formatDateDMY(b.date)} · ${format12h(b.startTime)} – ${format12h(b.endTime)}</div>
-                      <div class="text-sm text-[var(--text-muted)]">${escapeHtml(b.vcOption)} · ${escapeHtml(b.category)} · ${b.participants} participants · By ${escapeHtml(b.bookedBy)}</div>
+                      <div class="text-sm text-[var(--text-muted)]"><strong>${escapeHtml(getResourceBucket(b.vcOption, b.category))}</strong> · ${escapeHtml(b.vcOption)} · ${escapeHtml(b.category)} · ${b.participants} pax · By ${escapeHtml(b.bookedBy)}</div>
                     </div>
                     ${isAdminRole() ? `
                       <div class="flex items-center gap-2 pt-2 border-t border-[var(--border-ui)]">
@@ -1595,7 +1771,7 @@
                       </div>
                     ` : String(b.email || "").toLowerCase() === state.currentUserEmail.toLowerCase() ? `
                       <div class="flex items-center gap-2 pt-2 border-t border-[var(--border-ui)]">
-                        <button onclick="VC.userCancelOwnBooking('${b.id}')" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#EF4444] border border-[#EF4444]/40 hover:bg-[#EF4444]/10">Cancel My Request</button>
+                        <button onclick="VC.userCancelOwnBooking('${b.id}')" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#EF4444] border border-[#EF4444]/40 hover:bg-[#EF4444]/10">Cancel My Booking</button>
                       </div>
                     ` : ""}
                   </div>
@@ -1608,53 +1784,67 @@
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div class="lg:col-span-7 bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl overflow-hidden">
             <div class="teal-header text-white px-5 py-3.5 flex items-center justify-between">
-              <div class="text-sm font-semibold">${isToday ? `Today Calendar · ${formatDateDMY(state.selectedDate)}` : `Schedule · ${formatDateDMY(state.selectedDate)}`}</div>
-              ${!isToday ? `<button onclick="VC.backToToday()" class="text-sm underline">Back to Today</button>` : `<span class="text-sm opacity-90">1-Hr Slots</span>`}
+              <div class="text-sm font-semibold">${isToday ? `Today Availability · ${formatDateDMY(state.selectedDate)}` : `Schedule · ${formatDateDMY(state.selectedDate)}`}</div>
+              ${!isToday ? `<button onclick="VC.backToToday()" class="text-sm underline">Back to Today</button>` : `<span class="text-xs opacity-90">Studio · Hall · Link Only</span>`}
             </div>
             <div class="divide-y divide-[var(--border-ui)]">
-              ${rows.map(r => {
-                if (r.kind === "free") {
-                  return `
-                    <div class="px-5 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-subtle)]">
-                      <div class="flex items-center gap-4">
-                        <span class="text-sm font-mono tabular-nums text-[var(--text-muted)] w-40 shrink-0">${format12h(r.slot)} – ${format12h(r.end)}</span>
-                        <span class="text-sm text-[#10B981] font-medium">${isPastDate ? "Past Date" : "Available"}</span>
+              ${BASE_SLOTS.map(slot => {
+                const end = addMins(slot, 60);
+                const laneMap = {};
+                RESOURCE_LANES.forEach(l => {
+                  laneMap[l] = findConflict(state.selectedDate, slot, end, l);
+                });
+                const slotBookings = [...new Set(Object.values(laneMap).filter(Boolean))];
+                const freeLanes = RESOURCE_LANES.filter(l => !laneMap[l]);
+                return `
+                  <div class="px-5 py-3 space-y-2 ${slotBookings.length ? 'bg-[var(--bg-subtle)]/50' : 'hover:bg-[var(--bg-subtle)]'}">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-sm font-mono tabular-nums font-semibold text-[var(--text-main)]">${format12h(slot)} – ${format12h(end)}</span>
+                        ${RESOURCE_LANES.map(l => laneChip(l, laneMap[l])).join("")}
                       </div>
-                      ${isPastDate ? "" : `
-                        <button onclick="VC.jumpToBookSlot('${state.selectedDate}', '${r.slot}')"
-                          class="px-4 py-1.5 rounded-full text-xs font-semibold border border-[#5B6DF6] text-[#5B6DF6] hover:bg-[#5B6DF6] hover:text-white transition">
-                          ${isAdminRole() ? "Book Slot" : "Request Booking"}
-                        </button>
+                      ${isPastDate || freeLanes.length === 0 ? "" : `
+                        <div class="flex flex-wrap gap-1.5">
+                          ${freeLanes.map(l => `
+                            <button onclick="VC.jumpToBookSlot('${state.selectedDate}', '${slot}', '${l}')"
+                              class="px-2.5 py-1 rounded-full text-[11px] font-semibold border border-[#5B6DF6] text-[#5B6DF6] hover:bg-[#5B6DF6] hover:text-white transition">
+                              + ${l === "Link Only" ? "Link" : l}
+                            </button>
+                          `).join("")}
+                        </div>
                       `}
                     </div>
-                  `;
-                }
-                const b = r.data;
-                return `
-                  <div class="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--bg-subtle)]/70">
-                    <div class="min-w-0 space-y-1">
-                      <div class="flex flex-wrap items-center gap-2.5">
-                        <span class="text-sm font-mono tabular-nums font-semibold" style="color: var(--text-date)">${format12h(b.startTime)} – ${format12h(b.endTime)}</span>
-                        <span class="text-sm font-semibold text-[var(--text-main)]">${escapeHtml(b.title)}</span>
-                        ${statusBadge(b.status)}
-                        ${b.shiftedMins > 0 ? `<span class="text-xs text-[#F59E0B] font-semibold">+${b.shiftedMins}m shifted</span>` : ""}
+                    ${slotBookings.length ? `
+                      <div class="space-y-1.5 pl-1 border-l-2 border-[#009AA8]/40">
+                        ${slotBookings.map(b => `
+                          <div class="pl-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div class="min-w-0">
+                              <span class="font-semibold text-[var(--text-main)]">${escapeHtml(b.title)}</span>
+                              <span class="text-[var(--text-muted)]"> · ${escapeHtml(getResourceBucket(b.vcOption, b.category))} (${escapeHtml(b.vcOption)}) · ${b.participants} pax · ${escapeHtml(b.bookedBy)}</span>
+                              ${b.shiftedMins > 0 ? `<span class="text-[#F59E0B] font-semibold"> +${b.shiftedMins}m shifted</span>` : ""}
+                              ${renderLinkDisplay(b)}
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                              ${statusBadge(b.status)}
+                              ${isAdminRole() && b.status === "Pending" ? `
+                                <button onclick="VC.openApproveModal('${b.id}')" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#19C39C] text-white">Confirm</button>
+                                <button onclick="VC.openRejectModal('${b.id}')" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EF4444] text-white">Reject</button>
+                              ` : ""}
+                              ${isAdminRole() && b.status === "Active" ? `
+                                <button onclick="VC.openExtendModal('${b.id}')" class="px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-[var(--border-input)] hover:bg-[var(--bg-hover)]">Extend</button>
+                                <button onclick="VC.adminCancelBooking('${b.id}')" class="px-2.5 py-0.5 rounded-full text-[11px] font-medium text-[#EF4444] border border-[#EF4444]/40 hover:bg-[#EF4444]/10">Cancel</button>
+                              ` : ""}
+                              ${isAdminRole() && (b.status === "Completed" || b.status === "Cancelled" || b.status === "Rejected") ? `
+                                <button onclick="VC.openRescheduleModal('${b.id}')" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-[#5B6DF6]/50 text-[#5B6DF6] hover:bg-[var(--bg-hover)]">Revoke & Reschedule</button>
+                              ` : ""}
+                              ${!isAdminRole() && String(b.email || "").toLowerCase() === state.currentUserEmail.toLowerCase() && b.date >= TODAY && (b.status === "Pending" || b.status === "Active") ? `
+                                <button onclick="VC.userCancelOwnBooking('${b.id}')" class="px-2.5 py-0.5 rounded-full text-[11px] font-medium text-[#EF4444] border border-[#EF4444]/40 hover:bg-[#EF4444]/10">Cancel</button>
+                              ` : ""}
+                            </div>
+                          </div>
+                        `).join("")}
                       </div>
-                      <div class="text-sm text-[var(--text-muted)]">${escapeHtml(b.vcOption)} · ${escapeHtml(b.category)} · ${b.participants} pax · ${escapeHtml(b.bookedBy)}</div>
-                      ${renderLinkDisplay(b)}
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2 shrink-0">
-                      ${isAdminRole() && b.status === "Pending" ? `
-                        <button onclick="VC.openApproveModal('${b.id}')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#19C39C] text-white">Review & Confirm</button>
-                        <button onclick="VC.openRejectModal('${b.id}')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#EF4444] text-white">Reject</button>
-                      ` : ""}
-                      ${isAdminRole() && b.status === "Active" ? `
-                        <button onclick="VC.openExtendModal('${b.id}')" class="px-3 py-1.5 rounded-full text-xs font-medium border border-[var(--border-input)] text-[var(--text-main)] hover:bg-[var(--bg-hover)]">Extend</button>
-                        <button onclick="VC.adminCancelBooking('${b.id}')" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#EF4444] border border-[#EF4444]/40 hover:bg-[#EF4444]/10">Cancel</button>
-                      ` : ""}
-                      ${!isAdminRole() && String(b.email || "").toLowerCase() === state.currentUserEmail.toLowerCase() && b.date >= TODAY && (b.status === "Pending" || b.status === "Active") ? `
-                        <button onclick="VC.userCancelOwnBooking('${b.id}')" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#EF4444] border border-[#EF4444]/40 hover:bg-[#EF4444]/10">Cancel My Booking</button>
-                      ` : ""}
-                    </div>
+                    ` : ""}
                   </div>
                 `;
               }).join("")}
@@ -1679,7 +1869,7 @@
 
         <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl p-5 sm:p-6 space-y-4">
           <div class="flex items-center justify-between">
-            <h3 class="text-base font-bold text-[var(--text-main)]">Recent Bookings</h3>
+            <h3 class="text-base font-bold text-[var(--text-main)]">Recent Bookings (Latest First)</h3>
             <button onclick="VC.setView('history')" class="text-sm text-[var(--text-id)] font-semibold hover:underline">View Full History →</button>
           </div>
           <div class="overflow-x-auto rounded-xl border border-[var(--border-ui)]">
@@ -1687,18 +1877,21 @@
               <thead>
                 <tr class="teal-header text-white">
                   <th class="py-3 px-4 font-semibold">Booking ID</th>
-                  <th class="py-3 px-4 font-semibold">VC Option</th>
+                  <th class="py-3 px-4 font-semibold">Resource / Option</th>
                   <th class="py-3 px-4 font-semibold">Subject & Category</th>
-                  <th class="py-3 px-4 font-semibold">Participants</th>
+                  <th class="py-3 px-4 font-semibold">Pax</th>
                   <th class="py-3 px-4 font-semibold">Slot Date / Time</th>
                   <th class="py-3 px-4 font-semibold">Status</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-[var(--border-ui)]">
-                ${state.bookings.slice(0, 6).map(b => `
+                ${recentSix.map(b => `
                   <tr class="hover:bg-[var(--bg-subtle)]">
                     <td class="py-3.5 px-4 font-mono font-semibold whitespace-nowrap" style="color: var(--text-id)">${escapeHtml(b.id)}</td>
-                    <td class="py-3.5 px-4 text-[var(--text-muted)] whitespace-nowrap">${escapeHtml(b.vcOption)}</td>
+                    <td class="py-3.5 px-4 text-[var(--text-muted)] whitespace-nowrap">
+                      <div class="font-semibold text-[var(--text-main)] text-xs">${escapeHtml(getResourceBucket(b.vcOption, b.category))}</div>
+                      <div class="text-xs">${escapeHtml(b.vcOption)}</div>
+                    </td>
                     <td class="py-3.5 px-4">
                       <div class="font-semibold text-[var(--text-main)]">${escapeHtml(b.title)} <span class="text-[var(--text-muted)] font-normal">(${escapeHtml(b.category)})</span></div>
                       ${renderLinkDisplay(b)}
@@ -1725,6 +1918,8 @@
     const isOverMax = p > 250;
     const isPhysicalBlocked = p > 50;
     const isGmeetBlocked = p > 100;
+    const activeBucket = getResourceBucket(f.vcOption, f.category);
+    const hideVcType = f.vcOption === "Physical meeting" || isClientLinkOption(f.vcOption);
 
     return `
       <div class="max-w-4xl mx-auto py-2">
@@ -1732,21 +1927,12 @@
           <div class="grad-banner px-6 py-5 text-white flex items-center gap-4">
             <div class="w-11 h-11 rounded-full bg-white/95 text-[#009AA8] flex items-center justify-center text-lg font-bold shrink-0">🏛</div>
             <div>
-              <h2 class="text-lg font-bold">${isAdminRole() ? "Book VC Hall Slot(s)" : "Request VC Hall Booking"}</h2>
-              <p class="text-sm text-white/90">Select one or multiple 1-hour slots · Today or future dates only</p>
+              <h2 class="text-lg font-bold">Book VC</h2>
+              <p class="text-sm text-white/90">Per slot capacity: 1 Studio · 1 Hall · 1 Link Only simultaneously · Today or future dates only</p>
             </div>
           </div>
 
           <form onsubmit="VC.submitBookingRequest(event)" class="p-6 sm:p-7 space-y-6">
-            ${!isAdminRole() ? `
-              <div class="p-4 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/40 text-sm text-[var(--text-main)] flex items-start gap-3">
-                <span class="text-base shrink-0">🔒</span>
-                <div>
-                  <strong>Registered Users Only:</strong> Only registered/onboarded users can book VC slots (verified via 6-digit email OTP before submission). If you are not registered, please contact <strong>VC Admin</strong>.
-                </div>
-              </div>
-            ` : ""}
-            ${(() => { const hideVcType = f.vcOption === "Physical meeting" || isClientLinkOption(f.vcOption); return `
             <div class="grid grid-cols-1 ${hideVcType ? "md:grid-cols-2" : "md:grid-cols-3"} gap-5">
               <div>
                 <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">Meeting Category <span class="text-[#EF4444]">*</span></label>
@@ -1757,7 +1943,7 @@
                   }).join("")}
                 </select>
                 <div class="text-xs text-[var(--text-muted)] mt-1.5 pl-2">
-                  ${f.vcOption === "Physical meeting" ? "Physical meeting — no VC link needed" : isClientLinkOption(f.vcOption) ? "Client link — enter below or later" : "We will provide the meeting link"}
+                  Resource lane: <strong>${escapeHtml(activeBucket)}</strong> · ${f.vcOption === "Physical meeting" ? "No VC link needed" : isClientLinkOption(f.vcOption) ? "Client link — enter below or later" : "Link provided on confirmation"}
                 </div>
               </div>
               <div>
@@ -1779,13 +1965,12 @@
                 </div>
               `}
             </div>
-            `; })()}
 
             ${f.category !== "Physical meeting" && isClientLinkOption(f.vcOption) ? `
               <div>
-                <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">Client Meeting Link <span class="text-xs font-normal text-[var(--text-muted)]">(Optional — you can also add/update later)</span></label>
+                <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">Client Meeting Link <span class="text-xs font-normal text-[var(--text-muted)]">(Optional — can also add/update later)</span></label>
                 <input type="url" value="${escapeHtml(f.clientLink || "")}" oninput="VC.setBookFieldSilent('clientLink', this.value)"
-                  placeholder="https://... (Leave blank if you want to add it later)"
+                  placeholder="https://... (Leave blank if adding later)"
                   class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" />
               </div>
             ` : ""}
@@ -1797,16 +1982,6 @@
             ` : f.category === "Zoho meet" && !isOverMax ? `
               <div class="p-3.5 rounded-xl bg-[#009AA8]/10 border border-[#009AA8]/35 text-sm text-[var(--text-main)]">
                 <strong>Zoho meet (Up to 250):</strong> Recording and participant list are <strong>available</strong>.
-              </div>
-            ` : ""}
-
-            ${p > 100 && p <= 250 ? `
-              <div class="p-3.5 rounded-xl bg-[#6366F1]/10 border border-[#6366F1]/35 text-sm text-[var(--text-main)]">
-                For <strong>101–250 participants</strong>, only <strong>Zoho meet</strong> is available (maximum capacity is 250).
-              </div>
-            ` : p > 50 && p <= 100 ? `
-              <div class="p-3.5 rounded-xl bg-[#009AA8]/10 border border-[#009AA8]/35 text-sm text-[var(--text-main)]">
-                For <strong>51–100 participants</strong>, both <strong>Gmeet</strong> and <strong>Zoho meet</strong> are available (Physical limit is 50).
               </div>
             ` : ""}
 
@@ -1833,44 +2008,49 @@
             </div>
 
             <div>
-              <div class="flex items-center justify-between mb-2.5">
-                <label class="text-sm font-semibold text-[var(--text-main)]">Select 1-Hour Slot(s) <span class="text-[#EF4444]">*</span></label>
-                <span class="text-xs text-[var(--text-muted)]">${f.selectedSlots.length} slot(s) selected</span>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <label class="text-sm font-semibold text-[var(--text-main)]">Select 1-Hour Slot(s) for <strong>${escapeHtml(activeBucket)}</strong> <span class="text-[#EF4444]">*</span></label>
+                <span class="text-xs text-[var(--text-muted)]">${f.selectedSlots.length} slot(s) selected · Already booked/held ${escapeHtml(activeBucket)} slots are locked</span>
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                 ${BASE_SLOTS.map(s => {
-                  const occ = hasOverlap(f.date, s, addMins(s, 60), true);
-                  const pend = !occ ? hasOverlap(f.date, s, addMins(s, 60), false) : null;
+                  const end = addMins(s, 60);
+                  const conflict = findConflict(f.date, s, end, activeBucket);
                   const sel = f.selectedSlots.includes(s);
+                  const laneStatus = RESOURCE_LANES.map(l => {
+                    const hit = findConflict(f.date, s, end, l);
+                    const sh = l === "Link Only" ? "L" : l[0];
+                    return `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${hit ? (hit.status === 'Pending' ? 'bg-[#F59E0B]/25 text-[#B45309]' : 'bg-[#EF4444]/20 text-[#EF4444]') : 'bg-[#10B981]/20 text-[#10B981]'}" title="${l}: ${hit ? hit.status : 'Available'}">${sh}</span>`;
+                  }).join("");
                   return `
-                    <button type="button" ${occ ? "disabled" : ""} onclick="VC.toggleBookSlot('${s}')"
-                      class="px-3 py-2.5 rounded-xl text-xs font-semibold border transition text-center
-                        ${occ
-                          ? 'opacity-45 cursor-not-allowed border-[var(--border-ui)] bg-[var(--bg-subtle)] text-[var(--text-muted)] line-through'
+                    <button type="button" onclick="VC.toggleBookSlot('${s}')"
+                      class="px-3 py-2.5 rounded-xl text-xs font-semibold border transition text-center space-y-1.5
+                        ${conflict
+                          ? 'opacity-55 cursor-not-allowed border-[var(--border-ui)] bg-[var(--bg-subtle)] text-[var(--text-muted)]'
                           : sel
                             ? 'grad-pill text-white border-transparent shadow-sm'
-                            : pend
-                              ? 'border-[#F59E0B] bg-[#F59E0B]/10 text-[var(--text-main)] hover:border-[#D97706]'
-                              : 'border-[var(--border-input)] bg-[var(--bg-input)] text-[var(--text-main)] hover:border-[#5B6DF6]'}">
-                      <div>${format12h(s)}</div>
-                      <div class="text-[11px] opacity-85">${occ ? "Occupied" : pend ? "Pending (Req)" : format12h(addMins(s, 60))}</div>
+                            : 'border-[var(--border-input)] bg-[var(--bg-input)] text-[var(--text-main)] hover:border-[#5B6DF6]'}">
+                      <div>${format12h(s)} – ${format12h(end)}</div>
+                      <div class="text-[11px] opacity-90">${conflict ? `${escapeHtml(activeBucket)} ${escapeHtml(conflict.status)} — Contact Admin` : (sel ? "Selected" : "Available")}</div>
+                      <div class="flex justify-center gap-1">${laneStatus}</div>
                     </button>
                   `;
                 }).join("")}
               </div>
+              <div class="text-[11px] text-[var(--text-muted)] mt-2">Slot badges: <strong>S</strong> = Studio · <strong>H</strong> = Hall · <strong>L</strong> = Link Only (Green = Free, Amber = Pending Hold, Red = Booked)</div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
                 <label class="text-sm font-semibold text-[var(--text-main)] block mb-2">CC / Copy Notification To (Multiple Emails)</label>
-                <input type="text" value="${escapeHtml(f.ccEmails)}" oninput="VC.setBookFieldSilent('ccEmails', this.value)" placeholder="e.g. ananya.rao@enterprise.org, kabir.s@enterprise.org"
+                <input type="text" value="${escapeHtml(f.ccEmails)}" oninput="VC.setBookFieldSilent('ccEmails', this.value)" placeholder="e.g. colleague1@org, colleague2@org"
                   class="ui-field w-full px-4 py-2.5 rounded-full text-sm border" />
                 <div class="flex flex-wrap items-center gap-1.5 mt-2">
                   <span class="text-xs text-[var(--text-muted)]">Quick add:</span>
                   ${state.users.filter(u => u.status === "Active" && u.email !== state.currentUserEmail).slice(0, 6).map(u => `
                     <button type="button" onclick="VC.appendBookCc('${u.email}')"
                       class="px-2.5 py-0.5 rounded-full text-xs border border-[var(--border-input)] text-[var(--text-main)] hover:bg-[var(--bg-hover)]">
-                      + ${escapeHtml(u.name)} (${escapeHtml(u.email)})
+                      + ${escapeHtml(u.name)}
                     </button>
                   `).join("")}
                 </div>
@@ -1888,7 +2068,7 @@
               </div>
             ` : f.selectedSlots.length > 0 ? `
               <div class="p-3.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/40 text-sm text-[#10B981]">
-                Ready to submit <strong>${f.selectedSlots.length}</strong> slot(s) on <strong>${formatDateDMY(f.date)}</strong> for <strong>${escapeHtml(f.vcOption)}</strong> · <strong>${escapeHtml(f.category)}</strong> (${p} participants).
+                Ready to book <strong>${f.selectedSlots.length}</strong> <strong>${escapeHtml(activeBucket)}</strong> slot(s) on <strong>${formatDateDMY(f.date)}</strong> (${escapeHtml(f.vcOption)} · ${escapeHtml(f.category)} · ${p} pax).
               </div>
             ` : `
               <div class="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-ui)] text-sm text-[var(--text-muted)]">
@@ -1897,9 +2077,9 @@
             `}
 
             <div>
-              <button type="submit" ${isOverMax || f.selectedSlots.length === 0 ? "disabled" : ""}
+              <button type="submit" ${isOverMax || f.selectedSlots.length === 0 || state.submitting ? "disabled" : ""}
                 class="grad-cta text-white px-7 py-3 rounded-full text-sm font-semibold shadow-sm disabled:opacity-40 hover:opacity-95">
-                ${isAdminRole() ? "Confirm VC Booking →" : "Submit Request(s) →"}
+                ${state.submitting ? "Submitting..." : "Book VC →"}
               </button>
             </div>
           </form>
@@ -1909,25 +2089,32 @@
   }
 
   function renderHistory() {
-    const q = state.historySearch.toLowerCase();
-    const filtered = state.bookings.filter(b => {
-      const mf = state.historyFilter === "All" || b.category === state.historyFilter || b.vcOption === state.historyFilter || b.status === state.historyFilter;
-      const mq = !q || b.title.toLowerCase().includes(q) || b.bookedBy.toLowerCase().includes(q) || b.id.toLowerCase().includes(q);
-      return mf && mq;
-    });
+    const years = [...new Set([TODAY.slice(0, 4), ...state.bookings.map(b => String(b.date || "").slice(0, 4)).filter(Boolean)])].sort((a, b) => b.localeCompare(a));
+    const filtered = getFilteredHistory();
 
     return `
       <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl p-5 sm:p-6 space-y-5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h2 class="text-lg font-bold text-[var(--text-main)]">Meeting History & All Bookings</h2>
-            <p class="text-sm text-[var(--text-muted)]">${filtered.length} records · ${state.role === "User" ? "Meeting links visible for your own bookings only" : "Full admin view"}</p>
+            <p class="text-sm text-[var(--text-muted)]">${filtered.length} records · Latest first · ${state.role === "User" ? "Links visible for your own bookings only" : "Full admin view"}</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
             <input type="text" value="${escapeHtml(state.historySearch)}" oninput="VC.setHistorySearch(this.value)" placeholder="Search ID, subject, host..."
-              class="ui-field px-4 py-2 rounded-full text-sm border w-56" />
-            <select onchange="VC.setHistoryFilter(this.value)" class="ui-field px-4 py-2 rounded-full text-sm border">
-              ${["All", "Gmeet", "Zoho meet", "Physical meeting", "Studio VC", "Hall VC", "Link Only", "Active", "Pending", "Completed", "Rejected", "Cancelled"].map(f => `<option ${state.historyFilter === f ? "selected" : ""}>${f}</option>`).join("")}
+              class="ui-field px-4 py-2 rounded-full text-sm border w-48" />
+            <select onchange="VC.setHistoryYear(this.value)" aria-label="Filter by Year" class="ui-field px-3.5 py-2 rounded-full text-sm border">
+              <option value="All" ${state.historyYear === "All" ? "selected" : ""}>All Years</option>
+              ${years.map(y => `<option value="${y}" ${state.historyYear === y ? "selected" : ""}>${y}</option>`).join("")}
+            </select>
+            <select onchange="VC.setHistoryMonth(this.value)" aria-label="Filter by Month" class="ui-field px-3.5 py-2 rounded-full text-sm border">
+              <option value="All" ${state.historyMonth === "All" ? "selected" : ""}>All Months</option>
+              ${MONTH_NAMES.map((mn, i) => {
+                const mv = String(i + 1).padStart(2, "0");
+                return `<option value="${mv}" ${state.historyMonth === mv ? "selected" : ""}>${mn}</option>`;
+              }).join("")}
+            </select>
+            <select onchange="VC.setHistoryFilter(this.value)" aria-label="Filter by Option or Status" class="ui-field px-3.5 py-2 rounded-full text-sm border">
+              ${["All", "Studio", "Hall", "Link Only", "Gmeet", "Zoho meet", "Physical meeting", "Active", "Pending", "Completed", "Rejected", "Cancelled"].map(f => `<option value="${f}" ${state.historyFilter === f ? "selected" : ""}>${f}</option>`).join("")}
             </select>
             <button onclick="VC.exportHistoryCsv()" class="px-4 py-2 rounded-full text-sm font-semibold border border-[#009AA8] text-[var(--text-id)] hover:bg-[var(--bg-hover)]">
               ⬇ Export CSV
@@ -1940,19 +2127,23 @@
             <thead>
               <tr class="teal-header text-white">
                 <th class="py-3 px-4 font-semibold">Booking ID</th>
-                <th class="py-3 px-4 font-semibold">VC Option</th>
+                <th class="py-3 px-4 font-semibold">Resource / Option</th>
                 <th class="py-3 px-4 font-semibold">Subject & Link</th>
                 <th class="py-3 px-4 font-semibold">Pax</th>
                 <th class="py-3 px-4 font-semibold">Date & Slot</th>
                 <th class="py-3 px-4 font-semibold">Host</th>
                 <th class="py-3 px-4 font-semibold">Status</th>
+                ${isAdminRole() ? `<th class="py-3 px-4 font-semibold">Admin Actions</th>` : ""}
               </tr>
             </thead>
             <tbody class="divide-y divide-[var(--border-ui)]">
-              ${filtered.map(b => `
+              ${filtered.length === 0 ? `<tr><td colspan="${isAdminRole() ? 8 : 7}" class="py-6 text-center text-[var(--text-muted)]">No matching meetings found.</td></tr>` : filtered.map(b => `
                 <tr class="hover:bg-[var(--bg-subtle)]">
                   <td class="py-3.5 px-4 font-mono font-semibold whitespace-nowrap" style="color: var(--text-id)">${escapeHtml(b.id)}</td>
-                  <td class="py-3.5 px-4 text-[var(--text-muted)] whitespace-nowrap">${escapeHtml(b.vcOption)}</td>
+                  <td class="py-3.5 px-4 text-[var(--text-muted)] whitespace-nowrap">
+                    <div class="font-semibold text-[var(--text-main)] text-xs">${escapeHtml(getResourceBucket(b.vcOption, b.category))}</div>
+                    <div class="text-xs">${escapeHtml(b.vcOption)}</div>
+                  </td>
                   <td class="py-3.5 px-4">
                     <div class="font-semibold text-[var(--text-main)]">${escapeHtml(b.title)} <span class="text-[var(--text-muted)] font-normal">(${escapeHtml(b.category)})</span></div>
                     ${renderLinkDisplay(b)}
@@ -1964,6 +2155,23 @@
                   </td>
                   <td class="py-3.5 px-4 text-[var(--text-muted)]">${escapeHtml(b.bookedBy)}</td>
                   <td class="py-3.5 px-4">${statusBadge(b.status)}</td>
+                  ${isAdminRole() ? `
+                    <td class="py-3.5 px-4 whitespace-nowrap">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        ${b.status === "Pending" ? `
+                          <button onclick="VC.openApproveModal('${b.id}')" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#19C39C] text-white">Confirm</button>
+                          <button onclick="VC.adminCancelBooking('${b.id}')" class="px-2.5 py-1 rounded-full text-xs font-semibold text-[#EF4444] border border-[#EF4444]/40 hover:bg-[#EF4444]/10">Cancel</button>
+                        ` : ""}
+                        ${b.status === "Active" ? `
+                          <button onclick="VC.adminCancelBooking('${b.id}')" class="px-2.5 py-1 rounded-full text-xs font-semibold text-[#EF4444] border border-[#EF4444]/40 hover:bg-[#EF4444]/10">Cancel</button>
+                          <button onclick="VC.openRescheduleModal('${b.id}')" class="px-2.5 py-1 rounded-full text-xs font-semibold border border-[#5B6DF6]/40 text-[#5B6DF6] hover:bg-[var(--bg-hover)]">Reschedule</button>
+                        ` : ""}
+                        ${b.status === "Completed" || b.status === "Cancelled" || b.status === "Rejected" ? `
+                          <button onclick="VC.openRescheduleModal('${b.id}')" class="px-2.5 py-1 rounded-full text-xs font-semibold border border-[#5B6DF6]/40 text-[#5B6DF6] hover:bg-[var(--bg-hover)]">Revoke & Reschedule</button>
+                        ` : ""}
+                      </div>
+                    </td>
+                  ` : ""}
                 </tr>
               `).join("")}
             </tbody>
@@ -1979,10 +2187,10 @@
       <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl overflow-hidden">
         <div class="grad-banner px-6 py-5 text-white">
           <h2 class="text-lg font-bold">Admin Approval Queue (${pending.length})</h2>
-          <p class="text-sm text-white/90">Edit slot if needed, enter Zoho Meet link, auto-create Gmeet Calendar invites, or reject with revised time.</p>
+          <p class="text-sm text-white/90">Edit slot/resource if needed, enter Zoho Meet link, auto-create Gmeet Calendar invites, or reject/cancel to reopen the slot.</p>
         </div>
         <div class="p-6 space-y-4">
-          ${pending.length === 0 ? `<p class="text-sm text-[var(--text-muted)] py-4">No pending booking requests right now.</p>` : pending.map(b => `
+          ${pending.length === 0 ? `<p class="text-sm text-[var(--text-muted)] py-4">No pending bookings right now.</p>` : pending.map(b => `
             <div class="p-5 rounded-xl border border-[var(--border-ui)] bg-[var(--bg-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-sm">
               <div class="space-y-1.5">
                 <div class="flex flex-wrap items-center gap-2.5">
@@ -1991,16 +2199,60 @@
                   ${statusBadge(b.status)}
                 </div>
                 <div class="text-[var(--text-main)]">
-                  📅 ${formatDateDMY(b.date)} · ${format12h(b.startTime)}–${format12h(b.endTime)} · <strong>${escapeHtml(b.category)}</strong> · ${escapeHtml(b.vcOption)} · ${b.participants} participants
+                  📅 ${formatDateDMY(b.date)} · ${format12h(b.startTime)}–${format12h(b.endTime)} · <strong>${escapeHtml(getResourceBucket(b.vcOption, b.category))}</strong> (${escapeHtml(b.vcOption)}) · ${escapeHtml(b.category)} · ${b.participants} pax
                 </div>
-                <div class="text-[var(--text-muted)]">Requested by ${escapeHtml(b.bookedBy)} (${escapeHtml(b.email)}) ${b.notes ? `· Note: ${escapeHtml(b.notes)}` : ""}</div>
+                <div class="text-[var(--text-muted)]">Booked by ${escapeHtml(b.bookedBy)} (${escapeHtml(b.email)}) ${b.notes ? `· Note: ${escapeHtml(b.notes)}` : ""}</div>
               </div>
               <div class="flex flex-wrap items-center gap-2.5 shrink-0">
                 <button onclick="VC.openApproveModal('${b.id}')" class="grad-cta text-white px-4 py-2 rounded-full font-semibold">Edit Slot / Confirm</button>
-                <button onclick="VC.openRejectModal('${b.id}')" class="px-4 py-2 rounded-full font-semibold bg-[#EF4444]/15 text-[#EF4444] border border-[#EF4444]/30 hover:bg-[#EF4444]/25">Reject (Revised Time)</button>
+                <button onclick="VC.openRejectModal('${b.id}')" class="px-4 py-2 rounded-full font-semibold bg-[#EF4444]/15 text-[#EF4444] border border-[#EF4444]/30 hover:bg-[#EF4444]/25">Reject (Reopen)</button>
               </div>
             </div>
           `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderOtpLogsView() {
+    return `
+      <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl p-6 space-y-4">
+        <div>
+          <h2 class="text-lg font-bold text-[var(--text-main)]">OTP Logs (Admin View)</h2>
+          <p class="text-sm text-[var(--text-muted)]">Latest OTP codes stored in the <code class="font-mono">OTP_Codes</code> sheet (expires in 10 minutes).</p>
+        </div>
+        <div class="overflow-x-auto rounded-xl border border-[var(--border-ui)]">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="teal-header text-white">
+                <th class="py-3 px-4 font-semibold">Email</th>
+                <th class="py-3 px-4 font-semibold">OTP Code</th>
+                <th class="py-3 px-4 font-semibold">Created</th>
+                <th class="py-3 px-4 font-semibold">Expires</th>
+                <th class="py-3 px-4 font-semibold">Attempts</th>
+                <th class="py-3 px-4 font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border-ui)]">
+              ${state.otpLogs.length === 0 ? `<tr><td colspan="6" class="py-6 text-center text-[var(--text-muted)]">No OTP records yet.</td></tr>` : state.otpLogs.map(o => {
+                const expired = o.expiresAt && Date.now() > new Date(o.expiresAt).getTime();
+                return `
+                  <tr class="hover:bg-[var(--bg-subtle)]">
+                    <td class="py-3 px-4 text-[var(--text-main)]">${escapeHtml(o.email)}</td>
+                    <td class="py-3 px-4 font-mono font-bold tracking-widest" style="color: var(--text-id)">${escapeHtml(o.otpCode)}</td>
+                    <td class="py-3 px-4 text-xs text-[var(--text-muted)]">${escapeHtml(formatDateTimeShort(o.createdAt))}</td>
+                    <td class="py-3 px-4 text-xs text-[var(--text-muted)]">${escapeHtml(formatDateTimeShort(o.expiresAt))}</td>
+                    <td class="py-3 px-4 tabular-nums">${o.attempts}</td>
+                    <td class="py-3 px-4">
+                      <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${o.used ? 'bg-[#64748B] text-white' : expired ? 'bg-[#EF4444]/15 text-[#EF4444]' : 'bg-[#19C39C] text-white'}">
+                        ${o.used ? "Used" : expired ? "Expired" : "Active"}
+                      </span>
+                    </td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
         </div>
       </div>
     `;
@@ -2029,9 +2281,7 @@
             <p class="text-xs text-[var(--text-muted)]">One per line: <span class="font-mono">Name, email@org, Section</span> or <span class="font-mono">email@org</span></p>
             <textarea rows="4" oninput="VC.setBulkUsersText(this.value)" placeholder="Asha Menon, asha.m@enterprise.org, Finance&#10;dev.kapoor@enterprise.org"
               class="ui-field w-full p-3.5 rounded-xl text-xs border font-mono">${escapeHtml(state.bulkUsersText)}</textarea>
-            <button type="submit" class="w-full px-4 py-2.5 rounded-full text-sm font-semibold border border-[#5B6DF6] text-[#5B6DF6] hover:bg-[#5B6DF6] hover:text-white transition">
-              + Bulk Onboard Users
-            </button>
+            <button type="submit" class="w-full px-4 py-2.5 rounded-full text-sm font-semibold border border-[#5B6DF6] text-[#5B6DF6] hover:bg-[#5B6DF6] hover:text-white transition">+ Bulk Onboard Users</button>
           </form>
         </div>
 
@@ -2080,14 +2330,19 @@
               <div>
                 <span class="font-mono font-semibold mr-2" style="color: var(--text-id)">${format12h(b.startTime)}–${format12h(b.endTime)}</span>
                 <span class="font-semibold text-[var(--text-main)]">${escapeHtml(b.title)}</span>
-                <span class="text-[var(--text-muted)] ml-2">${escapeHtml(b.vcOption)} · ${escapeHtml(b.category)} · ${b.participants} pax</span>
+                <span class="text-[var(--text-muted)] ml-2">${escapeHtml(getResourceBucket(b.vcOption, b.category))} · ${escapeHtml(b.vcOption)} · ${b.participants} pax</span>
+                <span class="ml-2">${statusBadge(b.status)}</span>
               </div>
-              <div class="flex items-center gap-2.5">
-                ${isAdminRole() ? `<button onclick="VC.openExtendModal('${b.id}')" class="px-3.5 py-1.5 rounded-full border border-[var(--border-input)] text-xs font-semibold text-[var(--text-main)] hover:bg-[var(--bg-hover)]">Extend Live</button>` : ""}
-                <button onclick="VC.toggleAvReady('${b.id}')"
-                  class="px-3.5 py-1.5 rounded-full text-xs font-semibold ${b.avReady ? 'bg-[#19C39C] text-white' : 'border border-[var(--border-input)] text-[var(--text-muted)]'}">
-                  ${b.avReady ? "✓ AV Ready" : "Mark AV Ready"}
-                </button>
+              <div class="flex flex-wrap items-center gap-2">
+                ${isAdminRole() && b.status === "Active" ? `<button onclick="VC.openExtendModal('${b.id}')" class="px-3.5 py-1.5 rounded-full border border-[var(--border-input)] text-xs font-semibold text-[var(--text-main)] hover:bg-[var(--bg-hover)]">Extend Live</button>` : ""}
+                ${isAdminRole() && b.status === "Active" ? `<button onclick="VC.adminCancelBooking('${b.id}')" class="px-3.5 py-1.5 rounded-full border border-[#EF4444]/40 text-xs font-semibold text-[#EF4444] hover:bg-[#EF4444]/10">Cancel</button>` : ""}
+                ${isAdminRole() && b.status === "Completed" ? `<button onclick="VC.openRescheduleModal('${b.id}')" class="px-3.5 py-1.5 rounded-full border border-[#5B6DF6]/40 text-xs font-semibold text-[#5B6DF6] hover:bg-[var(--bg-hover)]">Revoke & Reschedule</button>` : ""}
+                ${b.status === "Active" ? `
+                  <button onclick="VC.openAvReadyModal('${b.id}')"
+                    class="px-3.5 py-1.5 rounded-full text-xs font-semibold ${b.avReady ? 'bg-[#19C39C] text-white' : 'border border-[var(--border-input)] text-[var(--text-main)] hover:bg-[var(--bg-hover)]'}">
+                    ${b.avReady ? "✓ AV Ready" : "Mark AV Ready"}
+                  </button>
+                ` : ""}
               </div>
             </div>
           `).join("")}
@@ -2101,7 +2356,7 @@
     return `
       <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl p-6 space-y-4">
         <h2 class="text-lg font-bold text-[var(--text-main)]">Mail Outbox (${list.length})</h2>
-        <p class="text-sm text-[var(--text-muted)]">${state.role === "User" ? `Showing notifications addressed or CC'd to ${escapeHtml(state.currentUserEmail)}.` : "System email log (including CC copies)."}</p>
+        <p class="text-sm text-[var(--text-muted)]">System email log (including CC copies).</p>
         <div class="space-y-3">
           ${list.length === 0 ? `<p class="text-sm text-[var(--text-muted)]">No notifications recorded yet.</p>` : list.map(em => `
             <div class="p-4 rounded-xl border border-[var(--border-ui)] bg-[var(--bg-subtle)] text-sm space-y-1">
@@ -2121,7 +2376,7 @@
       <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl p-6 space-y-4">
         <div>
           <h2 class="text-lg font-bold text-[var(--text-main)]">SuperAdmin Audit Logs (${state.auditLogs.length})</h2>
-          <p class="text-sm text-[var(--text-muted)]">Immutable trail of bookings, approvals, cancellations, extensions, and user management actions.</p>
+          <p class="text-sm text-[var(--text-muted)]">Immutable trail of bookings, approvals, cancellations, revokes/reschedules, extensions, and user changes.</p>
         </div>
         <div class="overflow-x-auto rounded-xl border border-[var(--border-ui)]">
           <table class="w-full text-left border-collapse text-sm">
@@ -2157,114 +2412,54 @@
     const isAdmin = isAdminRole();
     const isSuper = state.role === "SuperAdmin";
     const isMonitor = state.isAuthenticated && state.role === "Monitoring Admin";
-
     const guides = [
       {
-        cat: "user", screen: "1. OTP Verification & No-Login VC Display", targetView: null, roleBadge: "All Users & Display",
-        summary: "OTP verification for registered users before booking, plus a public Full-Screen VC Display for lobby/VC room TVs.",
+        cat: "user", screen: "1. Overview Dashboard & 3-Lane Availability", targetView: "overview", roleBadge: "All Roles",
+        summary: "At-a-glance status of total sessions, pending approvals, monthly calendar, and per-slot Studio / Hall / Link Only availability.",
         features: [
-          "Registered Users Only: Only registered/onboarded users can book slots (verified via 6-digit email OTP before submission). Contact VC Admin if not registered.",
-          "No-Login VC Display (📺 VC Display / #display): Opens a full-screen schedule board showing Live & Upcoming meetings without requiring login or exposing private meeting links."
+          "Simultaneous Capacity: Every 1-hour slot supports 1 Studio, 1 Hall, and 1 Link Only simultaneously.",
+          "Click any open + Studio / + Hall / + Link button on Today's schedule to jump straight to Book VC."
         ]
       },
       {
-        cat: "user", screen: "2. Overview Dashboard", targetView: "overview", roleBadge: "All Roles",
-        summary: "At-a-glance status of total sessions, pending requests, today's 1-hour slots, and the monthly calendar.",
+        cat: "user", screen: "2. Book VC", targetView: "book", roleBadge: "Registered Users",
+        summary: "Sign in via registered email OTP when opening Book VC, pick your meeting category/slots, and confirm before submission.",
         features: [
-          "Summary Cards: Total Meetings (All), VC This Year, VC This Month (Studio / Hall / Link Only breakdown), Today's VCs, and Pending Requests.",
-          "Pending Requests Dash Box: Lists pending requests; Users can cancel their own requests.",
-          "Today & Month Calendars: Click any date to inspect 1-hour slots and jump directly to booking open slots (past dates disabled)."
+          "Strict Slot Blocking: Any slot already booked, pending, or completed in the same resource lane is blocked — contact VC Admin for assistance.",
+          "Confirmation Prompt: Before finalizing, the portal confirms the exact registered email ID where the meeting link and details will be sent."
         ]
       },
       {
-        cat: "user", screen: "3. Request Booking", targetView: "book", roleBadge: "Registered Users",
-        summary: "Book one or multiple 1-hour slots with automatic participant capacity and platform validation.",
+        cat: "user", screen: "3. Meeting History, Filters & Export", targetView: "history", roleBadge: "All Roles",
+        summary: "Latest-first archive with Year, Month, Resource, Category, and Status filters plus CSV export.",
         features: [
-          "VC Options: Choose Studio VC, Hall VC, or Link Only (Link Only is removed when Physical meeting is selected).",
-          "Multi-Slot & Weekly Recurring: Select multiple 1-hour slots on a date and optionally repeat weekly (up to 4 weeks). If another user already requested a slot (Pending), you will be prompted to confirm.",
-          "Participant & Platform Rules: Physical meeting (Up to 50); Gmeet (Up to 100 — no recording or participant list); Zoho meet (Up to 250 — recording & participant list available).",
-          "CC / Copy Emails: Add multiple colleague emails to receive a copy of confirmation/rejection notifications."
+          "Strict Link Privacy & Copy Invite: Users see meeting links ONLY for their own bookings, with a Copy Invite button for WhatsApp / Email."
         ]
       },
       {
-        cat: "user", screen: "4. Meeting History, Copy Invite & CSV Export", targetView: "history", roleBadge: "All Roles",
-        summary: "Searchable archive of all VC sessions with strict per-user link privacy, WhatsApp/Email invite copy, and CSV export.",
+        cat: "admin", screen: "4. Approvals, Cancel & Revoke/Reschedule", targetView: "approvals", roleBadge: "VC Admin & SuperAdmin",
+        summary: "Confirm, reject, cancel (reopening slots for public booking), or revoke and reschedule Completed/Cancelled meetings.",
         features: [
-          "Strict Link Privacy & Copy Invite: Standard Users see meeting links ONLY for their own bookings, with a 📋 Copy Invite button to share via WhatsApp or Email.",
-          "Search, Filter & Export: Filter by category, VC option, or status and download a CSV report via ⬇ Export CSV."
+          "OTP Logs tab lets Admins inspect active OTPs stored in the OTP_Codes sheet."
         ]
       },
       {
-        cat: "admin", screen: "5. Admin Approvals, Slot Editing & Cancel", targetView: "approvals", roleBadge: "VC Admin & SuperAdmin",
-        summary: "Review pending requests, adjust slots, attach links, or reject with revised timing.",
+        cat: "monitoring", screen: "5. Live & AV Readiness Monitor", targetView: "monitoring", roleBadge: "Monitoring Admin & Admins",
+        summary: "Mark AV Ready with optional email notification to the host & CC recipients, and extend live meetings (resource-scoped).",
         features: [
-          "Edit Slot & Confirm: Modify Date, 1-Hr Slot, VC Option, Participants, Category, or CC list before confirming.",
-          "Gmeet vs Zoho Meet: Gmeet auto-creates a Calendar invite + Meet link; Zoho Meet prompts Admin to paste the Zoho link.",
-          "Reject & Cancel: Reject with a suggested revised date/slot email, or cancel any confirmed booking to immediately free the slot."
-        ]
-      },
-      {
-        cat: "monitoring", screen: "6. Live & AV Readiness Monitor", targetView: "monitoring", roleBadge: "Monitoring Admin & Admins",
-        summary: "Track today's confirmed sessions, mark AV technical readiness, and extend live meetings.",
-        features: [
-          "AV Readiness Checklist: Toggle 'Mark AV Ready' / '✓ AV Ready' for each confirmed session.",
-          "Extend Live Meeting (Admin): Extend an ongoing meeting by +15, +30, or +60 min — shifts later bookings that day and emails all affected users + CC."
-        ]
-      },
-      {
-        cat: "admin", screen: "7. User Management (Onboard, Bulk, Edit, Delete)", targetView: "users", roleBadge: "VC Admin & SuperAdmin",
-        summary: "Register users with Section details and manage roles and status.",
-        features: [
-          "Single & Bulk Onboarding: Add users individually or paste a CSV/email list (Name, email@org, Section) to onboard a team at once.",
-          "Edit, Suspend & Delete: Update user details/sections, toggle Active/Suspended status, or delete accounts (SuperAdmin manages all roles; VC Admin manages Users and logs in with default password)."
-        ]
-      },
-      {
-        cat: "admin", screen: "8. Mail Outbox" + (isSuper ? " & SuperAdmin Audit Logs" : ""), targetView: "mail", roleBadge: isSuper ? "Admin / SuperAdmin" : "Admin Only",
-        summary: isSuper ? "Track system email notifications (including CC copies) and inspect the SuperAdmin audit trail." : "Track system email notifications sent to hosts and CC recipients.",
-        features: isSuper ? [
-          "Mail Outbox (Admin Only): View all system notifications and CC copies.",
-          "Audit Logs (SuperAdmin): Full timestamped log of every booking, approval, rejection, extension, and user change."
-        ] : [
-          "Mail Outbox (Admin Only): View all system notifications and CC copies."
+          "Public VC Display (#display) refreshes automatically every hour and shows today's past, active, and upcoming meetings across all 3 lanes."
         ]
       }
     ];
-
-    const roleGuides = guides.filter(g => {
-      if (g.cat === "user") return true;
-      if (g.cat === "monitoring") return isMonitor || isAdmin;
-      if (g.cat === "admin") return isAdmin;
-      return false;
-    });
-
-    const tabs = [{ id: "all", label: isAdmin || isMonitor ? "My Permitted Screens" : "User Guide" }];
-    if (isAdmin || isMonitor) tabs.push({ id: "user", label: "User Screens" });
-    if (isAdmin) tabs.push({ id: "admin", label: "Admin Screens" });
-    if (isAdmin || isMonitor) tabs.push({ id: "monitoring", label: "Monitoring" });
-
-    if (!tabs.some(t => t.id === state.learnTab)) state.learnTab = "all";
-    const shown = state.learnTab === "all" ? roleGuides : roleGuides.filter(g => g.cat === state.learnTab);
-
+    const shown = guides.filter(g => g.cat === "user" || (g.cat === "monitoring" && (isMonitor || isAdmin)) || (g.cat === "admin" && (isAdmin || isSuper)));
     return `
       <div class="space-y-6">
         <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl overflow-hidden">
           <div class="grad-banner px-6 py-5 text-white">
-            <h2 class="text-lg font-bold">📖 Learn This Portal — ${isAdmin || isMonitor ? escapeHtml(state.role) + " & User Manual" : "User Manual"}</h2>
-            <p class="text-sm text-white/90">Showing only the screens and features available to your role (${escapeHtml(state.role)}).</p>
+            <h2 class="text-lg font-bold">📖 Learn This Portal</h2>
+            <p class="text-sm text-white/90">Guide for ${escapeHtml(state.role)}</p>
           </div>
-          ${tabs.length > 1 ? `
-            <div class="p-4 sm:p-5 flex flex-wrap gap-2 border-b border-[var(--border-ui)] bg-[var(--bg-subtle)]">
-              ${tabs.map(t => `
-                <button onclick="VC.setLearnTab('${t.id}')"
-                  class="px-4 py-2 rounded-full text-sm font-semibold transition ${state.learnTab === t.id ? 'grad-pill text-white shadow-sm' : 'border border-[var(--border-input)] bg-[var(--bg-card)] text-[var(--text-main)] hover:bg-[var(--bg-hover)]'}">
-                  ${t.label}
-                </button>
-              `).join("")}
-            </div>
-          ` : ""}
         </div>
-
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
           ${shown.map(g => `
             <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-2xl p-5 flex flex-col justify-between gap-4">
@@ -2274,16 +2469,10 @@
                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#009AA8]/15 text-[var(--text-id)] shrink-0">${g.roleBadge}</span>
                 </div>
                 <p class="text-sm text-[var(--text-muted)]">${g.summary}</p>
-                <ul class="space-y-1.5 text-sm text-[var(--text-main)] list-disc pl-5">
-                  ${g.features.map(ft => `<li>${ft}</li>`).join("")}
-                </ul>
+                <ul class="space-y-1.5 text-sm text-[var(--text-main)] list-disc pl-5">${g.features.map(ft => `<li>${ft}</li>`).join("")}</ul>
               </div>
               <div class="pt-3 border-t border-[var(--border-ui)] flex justify-end">
-                ${g.targetView ? `
-                  <button onclick="VC.setView('${g.targetView}')" class="text-sm font-semibold text-[#5B6DF6] hover:underline">Open This Screen →</button>
-                ` : `
-                  <button onclick="VC.toggleDisplayMode(true)" class="text-sm font-semibold text-[var(--text-id)] hover:underline">Preview VC Display →</button>
-                `}
+                <button onclick="VC.setView('${g.targetView}')" class="text-sm font-semibold text-[#5B6DF6] hover:underline">Open Screen →</button>
               </div>
             </div>
           `).join("")}
@@ -2293,72 +2482,114 @@
   }
 
   function renderDisplayMode() {
-    const source = IS_LIVE_API && state.displayBookings.length > 0 ? state.displayBookings : state.bookings;
-    const upcoming = source
-      .filter(b => b.date >= TODAY && (b.status === "Active" || b.status === "Pending"))
+    const source = IS_LIVE_API && state.displayLoaded ? state.displayBookings : state.bookings;
+    const todayAll = source
+      .filter(b => b.date === TODAY && (b.status === "Active" || b.status === "Pending" || b.status === "Completed"))
+      .sort((a, b) => timeToMins(a.startTime) - timeToMins(b.startTime));
+    const todayLiveUpcoming = todayAll.filter(b => b.status === "Active" || b.status === "Pending");
+    const todayPast = todayAll.filter(b => b.status === "Completed");
+    const futureList = source
+      .filter(b => b.date > TODAY && (b.status === "Active" || b.status === "Pending"))
       .sort((a, b) => a.date === b.date ? timeToMins(a.startTime) - timeToMins(b.startTime) : a.date.localeCompare(b.date));
-    const todayList = upcoming.filter(b => b.date === TODAY);
-    const futureList = upcoming.filter(b => b.date > TODAY);
-    const liveNow = todayList.find(b => b.isLive && b.status === "Active") || todayList.find(b => b.status === "Active");
-    const nowStr = new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+    const liveNow = todayLiveUpcoming.filter(b => b.status === "Active");
+    const nowStr = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
+    const syncedStr = state.displayRefreshedAt
+      ? new Date(state.displayRefreshedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })
+      : "--:--";
 
     return `
-      <div class="min-h-screen flex flex-col p-6 sm:p-10 space-y-8" style="background: var(--bg-page); color: var(--text-main)">
+      <div class="min-h-screen flex flex-col p-6 sm:p-10 space-y-6" style="background: var(--bg-page); color: var(--text-main)">
         <div class="grad-banner rounded-3xl px-7 py-6 text-white flex flex-wrap items-center justify-between gap-4 shadow-lg">
           <div class="flex items-center gap-4">
-            <div class="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-xl font-bold">VC</div>
+            <div class="w-14 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-base font-extrabold tracking-wider">VCR</div>
             <div>
-              <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">VC Hall — Live & Upcoming Schedule</h1>
-              <p class="text-sm sm:text-base text-white/90">${formatDateDMY(TODAY)} · Public Display (No Login Required · Links Hidden)</p>
+              <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">VCR Portal — Live Schedule Display</h1>
+              <p class="text-sm sm:text-base text-white/90">Video Conference Reservation Portal · ${formatDateDMY(TODAY)} · 1 Studio · 1 Hall · 1 Link Only per slot · Auto-refresh hourly (Last synced: ${syncedStr})</p>
             </div>
           </div>
-          <div class="flex flex-wrap items-center gap-3">
-            <span class="px-4 py-2 rounded-full bg-white/20 font-mono text-base font-bold tabular-nums">${nowStr}</span>
-            <button onclick="VC.toggleTheme()" class="px-4 py-2 rounded-full bg-white/20 hover:bg-white/30 text-sm font-semibold">
-              ${state.theme === "dark" ? "☀ Light" : "🌙 Dark"}
-            </button>
-            <button onclick="VC.toggleBrowserFullscreen()" class="px-4 py-2 rounded-full bg-white/20 hover:bg-white/30 text-sm font-semibold">
-              ⛶ Fullscreen
-            </button>
-            <button onclick="VC.toggleDisplayMode(false)" class="px-4 py-2 rounded-full bg-white text-[#2D2A55] text-sm font-bold hover:opacity-95">
-              Exit Display
-            </button>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span id="display-live-clock" class="px-4 py-2 rounded-full bg-white/20 font-mono text-base font-bold tabular-nums">${nowStr}</span>
+            <button onclick="VC.refreshDisplayNow()" class="px-3.5 py-2 rounded-full bg-white/20 hover:bg-white/30 text-sm font-semibold">↻ Refresh</button>
+            <button onclick="VC.toggleTheme()" class="px-3.5 py-2 rounded-full bg-white/20 hover:bg-white/30 text-sm font-semibold">${state.theme === "dark" ? "☀ Light" : "🌙 Dark"}</button>
+            <button onclick="VC.toggleBrowserFullscreen()" class="px-3.5 py-2 rounded-full bg-white/20 hover:bg-white/30 text-sm font-semibold">⛶ Fullscreen</button>
+            <button onclick="VC.toggleDisplayMode(false)" class="px-4 py-2 rounded-full bg-white text-[#2D2A55] text-sm font-bold hover:opacity-95">Exit</button>
           </div>
         </div>
 
-        ${liveNow ? `
-          <div class="bg-[var(--bg-card)] border-2 border-[#19C39C] rounded-3xl p-6 sm:p-7 shadow-sm flex flex-wrap items-center justify-between gap-4">
-            <div class="space-y-1.5">
-              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#19C39C]/15 text-[#10B981] text-xs font-bold uppercase tracking-wider">
-                <span class="w-2 h-2 rounded-full bg-[#19C39C] animate-pulse"></span> Current / Next Active Session
+        ${liveNow.length ? `
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            ${liveNow.slice(0, 3).map(b => `
+              <div class="bg-[var(--bg-card)] border-2 border-[#19C39C] rounded-2xl p-5 shadow-sm space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#19C39C]/15 text-[#10B981] text-[11px] font-bold uppercase">
+                    <span class="w-2 h-2 rounded-full bg-[#19C39C] animate-pulse"></span> ${escapeHtml(getResourceBucket(b.vcOption, b.category))}
+                  </span>
+                  <span class="font-mono text-xs font-bold" style="color: var(--text-id)">${format12h(b.startTime)} – ${format12h(b.endTime)}</span>
+                </div>
+                <div class="text-lg font-bold text-[var(--text-main)] truncate">${escapeHtml(b.title)}</div>
+                <div class="text-xs text-[var(--text-muted)]">${escapeHtml(b.vcOption)} · ${b.participants} pax · ${escapeHtml(b.bookedBy)}</div>
+                <div class="text-xs font-semibold ${b.avReady ? 'text-[#10B981]' : 'text-[#F59E0B]'}">${b.avReady ? "✓ AV Ready" : "AV Setup Pending"}</div>
               </div>
-              <h2 class="text-2xl font-bold text-[var(--text-main)]">${escapeHtml(liveNow.title)}</h2>
-              <p class="text-base text-[var(--text-muted)]">
-                ${escapeHtml(liveNow.vcOption)} · ${escapeHtml(liveNow.category)} · ${liveNow.participants} participants · Host: ${escapeHtml(liveNow.bookedBy)}
-              </p>
-            </div>
-            <div class="text-right">
-              <div class="text-2xl font-mono font-bold tabular-nums" style="color: var(--text-id)">${format12h(liveNow.startTime)} – ${format12h(liveNow.endTime)}</div>
-              <div class="text-sm font-semibold mt-1 ${liveNow.avReady ? 'text-[#10B981]' : 'text-[#F59E0B]'}">${liveNow.avReady ? "✓ AV Ready" : "AV Setup Pending"}</div>
-            </div>
+            `).join("")}
           </div>
         ` : ""}
 
+        <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl overflow-hidden">
+          <div class="teal-header text-white px-6 py-4 flex items-center justify-between">
+            <h3 class="text-lg font-bold">Today's 3-Lane Availability Matrix (${formatDateDMY(TODAY)})</h3>
+            <span class="text-xs opacity-90">Links Hidden · Public View</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-[var(--bg-subtle)] text-[var(--text-main)] border-b border-[var(--border-ui)]">
+                  <th class="py-3 px-5 font-semibold w-44">Slot</th>
+                  <th class="py-3 px-4 font-semibold">Studio</th>
+                  <th class="py-3 px-4 font-semibold">Hall</th>
+                  <th class="py-3 px-4 font-semibold">Link Only</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[var(--border-ui)]">
+                ${BASE_SLOTS.map(slot => {
+                  const end = addMins(slot, 60);
+                  return `
+                    <tr>
+                      <td class="py-3 px-5 font-mono font-bold whitespace-nowrap" style="color: var(--text-date)">${format12h(slot)} – ${format12h(end)}</td>
+                      ${RESOURCE_LANES.map(lane => {
+                        const b = findConflict(TODAY, slot, end, lane, null, todayAll);
+                        if (!b) return `<td class="py-3 px-4"><span class="text-xs font-semibold text-[#10B981]">Free</span></td>`;
+                        return `
+                          <td class="py-3 px-4">
+                            <div class="font-semibold text-[var(--text-main)] text-xs">${escapeHtml(b.title)}</div>
+                            <div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-[var(--text-muted)]">
+                              <span>${escapeHtml(b.bookedBy)} · ${b.participants}p</span>
+                              ${statusBadge(b.status)}
+                            </div>
+                          </td>
+                        `;
+                      }).join("")}
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div class="lg:col-span-7 bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl overflow-hidden">
-            <div class="teal-header text-white px-6 py-4 flex items-center justify-between">
-              <h3 class="text-lg font-bold">Today's Upcoming Meetings (${todayList.length})</h3>
-              <span class="text-sm opacity-90">${formatDateDMY(TODAY)}</span>
+          <div class="lg:col-span-6 bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-[var(--border-ui)] bg-[var(--bg-subtle)]">
+              <h3 class="text-base font-bold text-[var(--text-main)]">Today's Completed (Past) Meetings (${todayPast.length})</h3>
             </div>
             <div class="divide-y divide-[var(--border-ui)]">
-              ${todayList.length === 0 ? `<p class="p-6 text-base text-[var(--text-muted)]">No meetings scheduled for today.</p>` : todayList.map(b => `
-                <div class="px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-                  <div class="space-y-1">
-                    <div class="text-lg font-bold text-[var(--text-main)]">${escapeHtml(b.title)}</div>
-                    <div class="text-sm text-[var(--text-muted)]">${escapeHtml(b.vcOption)} · ${escapeHtml(b.category)} · ${b.participants} pax · Host: ${escapeHtml(b.bookedBy)}</div>
+              ${todayPast.length === 0 ? `<p class="p-6 text-sm text-[var(--text-muted)]">No completed meetings yet today.</p>` : todayPast.map(b => `
+                <div class="px-6 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="font-bold text-[var(--text-main)] text-sm">${escapeHtml(b.title)}</div>
+                    <div class="text-xs text-[var(--text-muted)]">${escapeHtml(getResourceBucket(b.vcOption, b.category))} · ${escapeHtml(b.vcOption)} · ${b.participants} pax · ${escapeHtml(b.bookedBy)}</div>
                   </div>
-                  <div class="flex items-center gap-3">
-                    <span class="font-mono text-base font-bold tabular-nums" style="color: var(--text-date)">${format12h(b.startTime)} – ${format12h(b.endTime)}</span>
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono text-xs text-[var(--text-muted)]">${format12h(b.startTime)} – ${format12h(b.endTime)}</span>
                     ${statusBadge(b.status)}
                   </div>
                 </div>
@@ -2366,19 +2597,19 @@
             </div>
           </div>
 
-          <div class="lg:col-span-5 bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl overflow-hidden">
+          <div class="lg:col-span-6 bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl overflow-hidden">
             <div class="px-6 py-4 border-b border-[var(--border-ui)] bg-[var(--bg-subtle)]">
-              <h3 class="text-lg font-bold text-[var(--text-main)]">Next Days (${futureList.length})</h3>
+              <h3 class="text-base font-bold text-[var(--text-main)]">Upcoming Days (${futureList.length})</h3>
             </div>
             <div class="divide-y divide-[var(--border-ui)]">
-              ${futureList.length === 0 ? `<p class="p-6 text-base text-[var(--text-muted)]">No future meetings scheduled yet.</p>` : futureList.map(b => `
-                <div class="px-6 py-4 space-y-1">
+              ${futureList.length === 0 ? `<p class="p-6 text-sm text-[var(--text-muted)]">No future meetings scheduled yet.</p>` : futureList.map(b => `
+                <div class="px-6 py-3.5 space-y-1">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="text-base font-bold text-[var(--text-main)]">${escapeHtml(b.title)}</span>
+                    <span class="text-sm font-bold text-[var(--text-main)]">${escapeHtml(b.title)}</span>
                     ${statusBadge(b.status)}
                   </div>
-                  <div class="text-sm font-medium" style="color: var(--text-date)">📅 ${formatDateDMY(b.date)} · ${format12h(b.startTime)} – ${format12h(b.endTime)}</div>
-                  <div class="text-sm text-[var(--text-muted)]">${escapeHtml(b.vcOption)} · ${escapeHtml(b.category)} · ${b.participants} pax</div>
+                  <div class="text-xs font-medium" style="color: var(--text-date)">📅 ${formatDateDMY(b.date)} · ${format12h(b.startTime)} – ${format12h(b.endTime)}</div>
+                  <div class="text-xs text-[var(--text-muted)]">${escapeHtml(getResourceBucket(b.vcOption, b.category))} · ${escapeHtml(b.vcOption)} · ${b.participants} pax · ${escapeHtml(b.bookedBy)}</div>
                 </div>
               `).join("")}
             </div>
@@ -2388,41 +2619,110 @@
     `;
   }
 
+  // --- Modals ---
   function renderModals() {
     let html = "";
 
-    if (state.approveModal) {
-      const m = state.approveModal;
+    if (state.confirmBookingModal) {
+      const cm = state.confirmBookingModal;
+      html += `
+        <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div class="w-full max-w-md bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl overflow-hidden shadow-xl border border-[var(--border-ui)] text-sm">
+            <div class="grad-banner px-5 py-4 text-white flex items-center justify-between">
+              <h3 class="text-base font-bold">Confirm Book VC Details</h3>
+              <button type="button" onclick="VC.closeModals()" class="text-xs px-3 py-1 rounded-full bg-white/20">Close</button>
+            </div>
+            <div class="p-5 space-y-4">
+              <div class="p-3.5 rounded-xl bg-[#009AA8]/10 border border-[#009AA8]/35 text-[var(--text-main)]">
+                Meeting link and confirmation details will be sent to your registered email ID:<br/>
+                <strong class="font-mono text-[var(--text-id)]">${escapeHtml(state.currentUserEmail)}</strong>
+                ${cm.ccEmails ? `<div class="text-xs text-[var(--text-muted)] mt-1">CC: ${escapeHtml(cm.ccEmails)}</div>` : ""}
+              </div>
+              <div class="space-y-1 text-xs text-[var(--text-muted)]">
+                <div><strong class="text-[var(--text-main)]">Subject:</strong> ${escapeHtml(cm.title)}</div>
+                <div><strong class="text-[var(--text-main)]">Date:</strong> ${formatDateDMY(cm.date)} ${cm.repeatWeeks > 1 ? `(Weekly × ${cm.repeatWeeks})` : ""}</div>
+                <div><strong class="text-[var(--text-main)]">Slot(s):</strong> ${cm.slots.map(s => `${format12h(s)}–${format12h(addMins(s, 60))}`).join(", ")}</div>
+                <div><strong class="text-[var(--text-main)]">Resource:</strong> ${escapeHtml(cm.resourceBucket)} (${escapeHtml(cm.vcOption)} · ${escapeHtml(cm.category)}) · ${cm.participants} pax</div>
+              </div>
+              <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border-ui)]">
+                <button type="button" onclick="VC.closeModals()" class="px-4 py-2 rounded-full border border-[var(--border-input)]">Back</button>
+                <button type="button" ${state.submitting ? "disabled" : ""} onclick="VC.finalizeBookingSubmission()" class="grad-cta text-white px-5 py-2 rounded-full font-semibold disabled:opacity-50">
+                  ${state.submitting ? "Submitting..." : "Confirm & Book VC"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (state.avReadyModal) {
+      const m = state.avReadyModal;
+      html += `
+        <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <form onsubmit="VC.confirmAvReadyModal(event)" class="w-full max-w-md bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl overflow-hidden shadow-xl border border-[var(--border-ui)] text-sm">
+            <div class="grad-banner px-5 py-4 text-white flex items-center justify-between">
+              <h3 class="text-base font-bold">Mark AV Ready (${escapeHtml(m.id)})</h3>
+              <button type="button" onclick="VC.closeModals()" class="text-xs px-3 py-1 rounded-full bg-white/20">Close</button>
+            </div>
+            <div class="p-5 space-y-4">
+              <p class="text-[var(--text-muted)]">Marking <strong class="text-[var(--text-main)]">${escapeHtml(m.title)}</strong> as AV Ready.</p>
+              <label class="flex items-start gap-2.5 p-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-ui)] cursor-pointer">
+                <input type="checkbox" ${m.notifyUsers ? "checked" : ""} onchange="VC.setAvReadyField('notifyUsers', this.checked)" class="mt-0.5" />
+                <span>
+                  <strong>Notify user via email</strong><br/>
+                  <span class="text-xs text-[var(--text-muted)]">Send email to ${escapeHtml(m.email)}${m.ccEmails ? ` (CC: ${escapeHtml(m.ccEmails)})` : ""}</span>
+                </span>
+              </label>
+              <div>
+                <label class="font-medium block mb-1">Optional AV Note</label>
+                <input type="text" value="${escapeHtml(m.avNote)}" oninput="VC.setAvReadyField('avNote', this.value)" placeholder="e.g. Mics & screen tested" class="ui-field w-full px-4 py-2 rounded-full border" />
+              </div>
+              <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border-ui)]">
+                <button type="button" onclick="VC.closeModals()" class="px-4 py-2 rounded-full border border-[var(--border-input)]">Cancel</button>
+                <button type="submit" class="grad-cta text-white px-5 py-2 rounded-full font-semibold">Mark AV Ready</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      `;
+    }
+
+    if (state.approveModal || state.rescheduleModal) {
+      const isResched = Boolean(state.rescheduleModal);
+      const m = isResched ? state.rescheduleModal : state.approveModal;
       const orig = state.bookings.find(x => x.id === m.id) || {};
       const endT = addMins(m.startTime, 60);
-      const conflict = hasOverlap(m.date, m.startTime, endT, true, m.id);
+      const bucket = getResourceBucket(m.vcOption, m.category);
+      const conflict = findConflict(m.date, m.startTime, endT, bucket, m.id);
       const p = Number(m.participants) || 0;
       const isOverMax = p > 250;
       const isGmeetBlocked = p > 100;
       const isPhysicalBlocked = p > 50;
+      const prefix = isResched ? "Resched" : "Approve";
 
       html += `
         <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <form onsubmit="VC.confirmApproval(event)" class="w-full max-w-lg bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl overflow-hidden shadow-xl border border-[var(--border-ui)]">
+          <form onsubmit="VC.${isResched ? "confirmReschedule" : "confirmApproval"}(event)" class="w-full max-w-lg bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl overflow-hidden shadow-xl border border-[var(--border-ui)]">
             <div class="grad-banner px-5 py-4 text-white flex items-center justify-between">
               <div>
-                <h3 class="text-base font-bold">Review, Edit Slot & Confirm (${escapeHtml(m.id)})</h3>
-                <p class="text-xs text-white/90">${escapeHtml(orig.title)} · Requested by ${escapeHtml(orig.bookedBy)}</p>
+                <h3 class="text-base font-bold">${isResched ? `Revoke & Reschedule (${escapeHtml(m.id)})` : `Review, Edit Slot & Confirm (${escapeHtml(m.id)})`}</h3>
+                <p class="text-xs text-white/90">${escapeHtml(orig.title)} · ${isResched ? `Previous status: ${escapeHtml(m.origStatus)}` : `By ${escapeHtml(orig.bookedBy)}`}</p>
               </div>
               <button type="button" onclick="VC.closeModals()" class="text-xs px-3 py-1 rounded-full bg-white/20 hover:bg-white/30">Close</button>
             </div>
             <div class="p-5 space-y-4 text-sm">
               <div class="grid grid-cols-2 gap-3">
                 <div>
-                  <label class="font-medium block mb-1">Date (Editable)</label>
-                  <input type="date" min="${TODAY}" value="${m.date}" onchange="VC.setApproveField('date', this.value)" class="ui-field w-full px-3.5 py-2 rounded-full border" />
+                  <label class="font-medium block mb-1">Date</label>
+                  <input type="date" min="${TODAY}" value="${m.date}" onchange="VC.set${prefix}Field('date', this.value)" class="ui-field w-full px-3.5 py-2 rounded-full border" />
                 </div>
                 <div>
-                  <label class="font-medium block mb-1">1-Hr Slot (Editable)</label>
-                  <select onchange="VC.setApproveField('startTime', this.value)" class="ui-field w-full px-3.5 py-2 rounded-full border">
+                  <label class="font-medium block mb-1">1-Hr Slot (${escapeHtml(bucket)})</label>
+                  <select onchange="VC.set${prefix}Field('startTime', this.value)" class="ui-field w-full px-3.5 py-2 rounded-full border">
                     ${BASE_SLOTS.map(s => {
-                      const occ = hasOverlap(m.date, s, addMins(s, 60), true, m.id);
-                      return `<option value="${s}" ${m.startTime === s ? "selected" : ""}>${format12h(s)}–${format12h(addMins(s, 60))} ${occ ? "(Occupied)" : ""}</option>`;
+                      const occ = findConflict(m.date, s, addMins(s, 60), bucket, m.id);
+                      return `<option value="${s}" ${m.startTime === s ? "selected" : ""}>${format12h(s)}–${format12h(addMins(s, 60))} ${occ ? `(${bucket} ${occ.status})` : ""}</option>`;
                     }).join("")}
                   </select>
                 </div>
@@ -2431,7 +2731,7 @@
               <div class="grid ${m.vcOption === "Physical meeting" || isClientLinkOption(m.vcOption) ? "grid-cols-2" : "grid-cols-3"} gap-3">
                 <div>
                   <label class="font-medium block mb-1">Meeting Category</label>
-                  <select onchange="VC.setApproveField('vcOption', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
+                  <select onchange="VC.set${prefix}Field('vcOption', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
                     ${VC_OPTIONS.map(opt => {
                       const isPhys = opt === "Physical meeting";
                       return `<option value="${opt}" ${m.vcOption === opt ? "selected" : ""} ${isPhys && isPhysicalBlocked ? "disabled" : ""}>${opt}</option>`;
@@ -2440,12 +2740,12 @@
                 </div>
                 <div>
                   <label class="font-medium block mb-1">Participants</label>
-                  <input type="number" min="1" max="250" value="${m.participants}" oninput="VC.setApproveField('participants', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border" />
+                  <input type="number" min="1" max="250" value="${m.participants}" oninput="VC.set${prefix}Field('participants', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border" />
                 </div>
                 ${m.vcOption === "Physical meeting" || isClientLinkOption(m.vcOption) ? "" : `
                   <div>
                     <label class="font-medium block mb-1">VC Type</label>
-                    <select onchange="VC.setApproveField('category', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
+                    <select onchange="VC.set${prefix}Field('category', this.value, true)" class="ui-field w-full px-3 py-2 rounded-full border">
                       <option value="Gmeet" ${m.category === "Gmeet" ? "selected" : ""} ${isGmeetBlocked ? "disabled" : ""}>Gmeet</option>
                       <option value="Zoho meet" ${m.category === "Zoho meet" ? "selected" : ""}>Zoho meet</option>
                     </select>
@@ -2453,47 +2753,39 @@
                 `}
               </div>
 
-              ${m.category === "Physical meeting" ? `
-                <div class="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-ui)] text-[var(--text-muted)]">
-                  Physical meeting will be confirmed (${p} participants, no VC link needed) and emailed to ${escapeHtml(orig.email)}.
+              ${m.category === "Zoho meet" && !isClientLinkOption(m.vcOption) ? `
+                <div class="p-3.5 rounded-xl bg-[#6366F1]/10 border border-[#6366F1]/35 space-y-1.5">
+                  <label class="font-semibold block">Enter Zoho Meet Link <span class="text-[#EF4444]">*</span></label>
+                  <input type="url" required value="${escapeHtml(m.zohoLink)}" oninput="VC.set${prefix}Silent('zohoLink', this.value)" placeholder="https://meet.zoho.com/..." class="ui-field w-full px-3.5 py-2 rounded-full border" />
                 </div>
               ` : isClientLinkOption(m.vcOption) ? `
                 <div class="p-3.5 rounded-xl bg-[#6366F1]/10 border border-[#6366F1]/35 space-y-1.5">
-                  <label class="font-semibold block">Client Meeting Link (Optional — user can also add later)</label>
-                  <input type="url" value="${escapeHtml(m.zohoLink)}" oninput="VC.setApproveSilent('zohoLink', this.value)" placeholder="https://..."
-                    class="ui-field w-full px-3.5 py-2 rounded-full border" />
+                  <label class="font-semibold block">Client Meeting Link (Optional)</label>
+                  <input type="url" value="${escapeHtml(m.zohoLink)}" oninput="VC.set${prefix}Silent('zohoLink', this.value)" placeholder="https://..." class="ui-field w-full px-3.5 py-2 rounded-full border" />
                 </div>
-              ` : m.category === "Zoho meet" ? `
-                <div class="p-3.5 rounded-xl bg-[#6366F1]/10 border border-[#6366F1]/35 space-y-1.5">
-                  <label class="font-semibold block">Enter Zoho Meet Link <span class="text-[#EF4444]">*</span></label>
-                  <input type="url" required value="${escapeHtml(m.zohoLink)}" oninput="VC.setApproveSilent('zohoLink', this.value)" placeholder="https://meet.zoho.com/..."
-                    class="ui-field w-full px-3.5 py-2 rounded-full border" />
-                </div>
-              ` : `
+              ` : m.category === "Gmeet" ? `
                 <div class="p-3.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/35 text-[#10B981]">
-                  Confirming will automatically create a <strong>Google Calendar Event</strong> with a <strong>Gmeet link</strong> and email it to ${escapeHtml(orig.email)}.
+                  Confirming will create a <strong>Google Calendar Event + Gmeet link</strong> and email ${escapeHtml(orig.email)}.
                 </div>
-              `}
+              ` : ""}
 
               <div>
-                <label class="font-medium block mb-1">CC / Copy Emails (Multiple Users)</label>
-                <input type="text" value="${escapeHtml(m.ccEmails || "")}" oninput="VC.setApproveSilent('ccEmails', this.value)" placeholder="user1@org, user2@org"
-                  class="ui-field w-full px-3.5 py-2 rounded-full border" />
+                <label class="font-medium block mb-1">CC / Copy Emails</label>
+                <input type="text" value="${escapeHtml(m.ccEmails || "")}" oninput="VC.set${prefix}Silent('ccEmails', this.value)" placeholder="user1@org, user2@org" class="ui-field w-full px-3.5 py-2 rounded-full border" />
               </div>
 
               <div>
-                <label class="font-medium block mb-1">Admin Confirmation Note (Optional)</label>
-                <input type="text" value="${escapeHtml(m.adminNote)}" oninput="VC.setApproveSilent('adminNote', this.value)" placeholder="e.g. Slot adjusted / AV assigned"
-                  class="ui-field w-full px-3.5 py-2 rounded-full border" />
+                <label class="font-medium block mb-1">Admin Note (Optional)</label>
+                <input type="text" value="${escapeHtml(m.adminNote)}" oninput="VC.set${prefix}Silent('adminNote', this.value)" placeholder="Optional note" class="ui-field w-full px-3.5 py-2 rounded-full border" />
               </div>
 
-              ${conflict ? `<div class="p-3 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[#EF4444]">Conflict with "${escapeHtml(conflict.title)}". Pick another slot.</div>` : ""}
+              ${conflict ? `<div class="p-3 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[#EF4444]">${escapeHtml(bucket)} conflict with "${escapeHtml(conflict.title)}" (${escapeHtml(conflict.status)}). Pick another slot.</div>` : ""}
               ${isOverMax ? `<div class="p-3 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[#EF4444]">Maximum allowed participants is 250.</div>` : ""}
 
               <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border-ui)]">
                 <button type="button" onclick="VC.closeModals()" class="px-4 py-2 rounded-full border border-[var(--border-input)]">Cancel</button>
                 <button type="submit" ${conflict || isOverMax ? "disabled" : ""} class="grad-cta text-white px-5 py-2 rounded-full font-semibold disabled:opacity-40">
-                  Confirm & Notify User
+                  ${isResched ? "Revoke & Reschedule" : "Confirm & Notify User"}
                 </button>
               </div>
             </div>
@@ -2525,7 +2817,7 @@
             </div>
             <div>
               <label class="font-medium block mb-1">CC / Copy Emails (Optional)</label>
-              <input type="text" value="${escapeHtml(r.ccEmails || "")}" oninput="VC.setRejectSilent('ccEmails', this.value)" placeholder="user1@org, user2@org" class="ui-field w-full px-3.5 py-2 rounded-full border" />
+              <input type="text" value="${escapeHtml(r.ccEmails || "")}" oninput="VC.setRejectSilent('ccEmails', this.value)" class="ui-field w-full px-3.5 py-2 rounded-full border" />
             </div>
             <div>
               <label class="font-medium block mb-1">Rejection Note (Sent via Email)</label>
@@ -2533,7 +2825,7 @@
             </div>
             <div class="flex justify-end gap-2">
               <button type="button" onclick="VC.closeModals()" class="px-4 py-2 rounded-full border border-[var(--border-input)]">Cancel</button>
-              <button type="submit" class="px-5 py-2 rounded-full font-semibold bg-[#EF4444] text-white">Reject & Send Email</button>
+              <button type="submit" class="px-5 py-2 rounded-full font-semibold bg-[#EF4444] text-white">Reject & Reopen Slot</button>
             </div>
           </form>
         </div>
@@ -2543,26 +2835,25 @@
     if (state.extendModal) {
       const ex = state.extendModal;
       const target = state.bookings.find(x => x.id === ex.id) || {};
-      const affected = target.id ? state.bookings.filter(b => b.id !== target.id && b.date === target.date && (b.status === "Active" || b.status === "Pending") && timeToMins(b.startTime) >= timeToMins(target.endTime)) : [];
+      const tBucket = target.id ? getResourceBucket(target.vcOption, target.category) : "";
+      const affected = target.id ? state.bookings.filter(b => b.id !== target.id && b.date === target.date && getResourceBucket(b.vcOption, b.category) === tBucket && (b.status === "Active" || b.status === "Pending") && timeToMins(b.startTime) >= timeToMins(target.endTime)) : [];
       html += `
         <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
           <form onsubmit="VC.confirmExtend(event)" class="w-full max-w-md bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl p-6 space-y-4 shadow-xl border border-[var(--border-ui)] text-sm">
             <div class="flex items-center justify-between">
-              <h3 class="text-base font-bold">Extend Live Meeting</h3>
+              <h3 class="text-base font-bold">Extend Live Meeting (${escapeHtml(tBucket)})</h3>
               <button type="button" onclick="VC.closeModals()" class="px-3 py-1 rounded-full border border-[var(--border-input)] text-xs">Close</button>
             </div>
-            <p class="text-[var(--text-muted)]">Extending <strong class="text-[var(--text-main)]">${escapeHtml(target.title)}</strong> will shift <strong>${affected.length}</strong> later meeting(s) today and email all affected users.</p>
+            <p class="text-[var(--text-muted)]">Extending <strong class="text-[var(--text-main)]">${escapeHtml(target.title)}</strong> will shift <strong>${affected.length}</strong> later <strong>${escapeHtml(tBucket)}</strong> meeting(s) today and email affected users.</p>
             <div class="grid grid-cols-3 gap-2">
               ${[15, 30, 60].map(mins => `
                 <button type="button" onclick="VC.setExtendMins(${mins})"
-                  class="py-2 rounded-full font-semibold border ${ex.extraMins === mins ? 'grad-pill text-white border-transparent' : 'border-[var(--border-input)] text-[var(--text-main)]'}">
-                  +${mins} min
-                </button>
+                  class="py-2 rounded-full font-semibold border ${ex.extraMins === mins ? 'grad-pill text-white border-transparent' : 'border-[var(--border-input)] text-[var(--text-main)]'}">+${mins} min</button>
               `).join("")}
             </div>
             <div class="flex justify-end gap-2">
               <button type="button" onclick="VC.closeModals()" class="px-4 py-2 rounded-full border border-[var(--border-input)]">Cancel</button>
-              <button type="submit" class="grad-cta text-white px-5 py-2 rounded-full font-semibold">Extend & Notify Users</button>
+              <button type="submit" class="grad-cta text-white px-5 py-2 rounded-full font-semibold">Extend & Notify</button>
             </div>
           </form>
         </div>
@@ -2580,28 +2871,15 @@
               <button type="button" onclick="VC.closeModals()" class="text-xs px-3 py-1 rounded-full bg-white/20">Close</button>
             </div>
             <div class="p-5 space-y-3.5 text-sm">
-              <div>
-                <label class="font-medium block mb-1">Full Name</label>
-                <input type="text" required value="${escapeHtml(u.name)}" oninput="VC.setEditUserSilent('name', this.value)" class="ui-field w-full px-4 py-2 rounded-full border" />
-              </div>
-              <div>
-                <label class="font-medium block mb-1">Work Email</label>
-                <input type="email" required value="${escapeHtml(u.email)}" oninput="VC.setEditUserSilent('email', this.value)" class="ui-field w-full px-4 py-2 rounded-full border" />
-              </div>
-              <div>
-                <label class="font-medium block mb-1">Section</label>
-                <input type="text" value="${escapeHtml(u.dept)}" oninput="VC.setEditUserSilent('dept', this.value)" class="ui-field w-full px-4 py-2 rounded-full border" />
-              </div>
+              <div><label class="font-medium block mb-1">Full Name</label><input type="text" required value="${escapeHtml(u.name)}" oninput="VC.setEditUserSilent('name', this.value)" class="ui-field w-full px-4 py-2 rounded-full border" /></div>
+              <div><label class="font-medium block mb-1">Work Email</label><input type="email" required value="${escapeHtml(u.email)}" oninput="VC.setEditUserSilent('email', this.value)" class="ui-field w-full px-4 py-2 rounded-full border" /></div>
+              <div><label class="font-medium block mb-1">Section</label><input type="text" value="${escapeHtml(u.dept)}" oninput="VC.setEditUserSilent('dept', this.value)" class="ui-field w-full px-4 py-2 rounded-full border" /></div>
               <div class="grid grid-cols-2 gap-3">
                 <div>
                   <label class="font-medium block mb-1">Role</label>
                   <select ${canAssignAdmin ? "" : "disabled"} onchange="VC.setEditUserSilent('role', this.value)" class="ui-field w-full px-3.5 py-2 rounded-full border">
                     <option value="User" ${u.role === "User" ? "selected" : ""}>User</option>
-                    ${canAssignAdmin ? `
-                      <option value="VC Admin" ${u.role === "VC Admin" ? "selected" : ""}>VC Admin</option>
-                      <option value="Monitoring Admin" ${u.role === "Monitoring Admin" ? "selected" : ""}>Monitoring Admin</option>
-                      <option value="SuperAdmin" ${u.role === "SuperAdmin" ? "selected" : ""}>SuperAdmin</option>
-                    ` : ""}
+                    ${canAssignAdmin ? `<option value="VC Admin" ${u.role === "VC Admin" ? "selected" : ""}>VC Admin</option><option value="Monitoring Admin" ${u.role === "Monitoring Admin" ? "selected" : ""}>Monitoring Admin</option><option value="SuperAdmin" ${u.role === "SuperAdmin" ? "selected" : ""}>SuperAdmin</option>` : ""}
                   </select>
                 </div>
                 <div>
@@ -2644,18 +2922,11 @@
         <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
           <form onsubmit="VC.saveClientLink(event)" class="w-full max-w-md bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl overflow-hidden shadow-xl border border-[var(--border-ui)]">
             <div class="grad-banner px-5 py-4 text-white flex items-center justify-between">
-              <div>
-                <h3 class="text-base font-bold">Client Meeting Link (${escapeHtml(lm.id)})</h3>
-                <p class="text-xs text-white/90">${escapeHtml(lm.title)}</p>
-              </div>
+              <div><h3 class="text-base font-bold">Client Meeting Link (${escapeHtml(lm.id)})</h3><p class="text-xs text-white/90">${escapeHtml(lm.title)}</p></div>
               <button type="button" onclick="VC.closeModals()" class="text-xs px-3 py-1 rounded-full bg-white/20">Close</button>
             </div>
             <div class="p-5 space-y-4 text-sm">
-              <div>
-                <label class="font-medium block mb-1">Client Meeting URL</label>
-                <input type="url" required value="${escapeHtml(lm.meetLink)}" oninput="VC.setLinkModalVal(this.value)" placeholder="https://..."
-                  class="ui-field w-full px-4 py-2.5 rounded-full border" />
-              </div>
+              <div><label class="font-medium block mb-1">Client Meeting URL</label><input type="url" required value="${escapeHtml(lm.meetLink)}" oninput="VC.setLinkModalVal(this.value)" placeholder="https://..." class="ui-field w-full px-4 py-2.5 rounded-full border" /></div>
               <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border-ui)]">
                 <button type="button" onclick="VC.closeModals()" class="px-4 py-2 rounded-full border border-[var(--border-input)]">Cancel</button>
                 <button type="submit" class="grad-cta text-white px-5 py-2 rounded-full font-semibold">Save Link</button>
@@ -2666,69 +2937,54 @@
       `;
     }
 
-    if (state.pendingSlotConfirmModal) {
-      const hits = state.pendingSlotConfirmModal.hits || [];
-      html += `
-        <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <div class="w-full max-w-md bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl p-6 space-y-4 shadow-xl border border-[#F59E0B]/50 text-sm">
-            <h3 class="text-base font-bold text-[#F59E0B]">Slot Already Requested (Pending Approval)</h3>
-            <p class="text-[var(--text-muted)]">Another user has already requested the following slot(s). Do you still want to book?</p>
-            <div class="space-y-2 max-h-40 overflow-y-auto">
-              ${hits.map(h => `
-                <div class="p-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-ui)] text-xs">
-                  <div class="font-semibold text-[var(--text-main)]">📅 ${formatDateDMY(h.date)} · ${format12h(h.slot)} – ${format12h(h.endTime)}</div>
-                  <div class="text-[var(--text-muted)]">Requested by ${escapeHtml(h.bookedBy)} (${escapeHtml(h.existingTitle)})</div>
-                </div>
-              `).join("")}
-            </div>
-            <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border-ui)]">
-              <button type="button" onclick="VC.closeModals()" class="px-4 py-2 rounded-full border border-[var(--border-input)]">Cancel</button>
-              <button type="button" onclick="VC.confirmPendingSlotBooking()" class="grad-cta text-white px-5 py-2 rounded-full font-semibold">Yes, Still Book</button>
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
     if (state.otpModal) {
-      const isBookingOtp = state.otpMode === "booking";
+      const isBookingMode = state.otpMode === "booking";
+      const showEmailInput = isBookingMode || state.loginRole === "User";
       html += `
         <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
           <div class="w-full max-w-sm bg-[var(--bg-card)] text-[var(--text-main)] rounded-2xl overflow-hidden shadow-xl border border-[var(--border-ui)]">
             <div class="grad-banner px-5 py-4 text-white flex items-center justify-between">
-              <h3 class="text-base font-bold">${isBookingOtp ? "Verify OTP Before Booking" : "OTP Login"}</h3>
+              <h3 class="text-base font-bold">${isBookingMode ? "Sign In to Book VC" : "Login"}</h3>
               <button onclick="VC.closeModals()" class="text-xs px-3 py-1 rounded-full bg-white/20">Close</button>
             </div>
             <div class="p-5 space-y-3.5 text-sm">
-              ${state.otpStep === "email" ? (isBookingOtp ? `
-                <p class="text-xs text-[var(--text-muted)]">Only onboarded users can book VC slots. Enter your work email to receive a 6-digit OTP.</p>
-                <input id="otp-email" type="email" value="${escapeHtml(state.otpEmail)}" placeholder="name@organization.org" class="ui-field w-full px-4 py-2.5 rounded-full border" />
-                ${state.otpError ? `<div class="text-[#EF4444]">${escapeHtml(state.otpError)}</div>` : ""}
-                <button onclick="VC.sendOtp()" class="w-full grad-cta text-white py-2.5 rounded-full font-semibold">Send 6-Digit OTP</button>
-              ` : `
-                <label class="font-semibold block text-[var(--text-main)]">Select Role</label>
-                <select id="login-role" onchange="VC.setLoginRole(this.value)" class="ui-field w-full px-4 py-2.5 rounded-full border">
-                  ${["SuperAdmin", "VC Admin", "Monitoring Admin"].map(r => `<option value="${r}" ${state.loginRole === r ? "selected" : ""}>${r}</option>`).join("")}
-                </select>
-                ${state.otpError ? `<div class="text-[#EF4444]">${escapeHtml(state.otpError)}</div>` : ""}
+              ${state.otpStep === "email" ? `
+                ${isBookingMode ? "" : `
+                  <div>
+                    <label class="font-semibold block mb-1 text-[var(--text-main)]">Select Role</label>
+                    <select id="login-role" onchange="VC.setLoginRole(this.value)" class="ui-field w-full px-4 py-2.5 rounded-full border">
+                      ${["User", "SuperAdmin", "VC Admin", "Monitoring Admin"].map(r => `<option value="${r}" ${state.loginRole === r ? "selected" : ""}>${r}</option>`).join("")}
+                    </select>
+                  </div>
+                `}
+                ${showEmailInput ? `
+                  <div>
+                    <label class="font-semibold block mb-1 text-[var(--text-main)]">Registered Email ID</label>
+                    <input id="otp-email" type="email" value="${escapeHtml(state.otpEmail)}" oninput="VC.setOtpEmailSilent(this.value)" placeholder="name@organization.org" class="ui-field w-full px-4 py-2.5 rounded-full border" />
+                    <p class="text-xs text-[var(--text-muted)] mt-1.5">Not registered yet? Please contact <strong>VC Admin</strong> for registration. OTP will be sent only when you submit.</p>
+                  </div>
+                ` : `
+                  <p class="text-xs text-[var(--text-muted)]">${state.loginRole === "VC Admin" ? "Click Continue to enter your VC Admin password." : "Click below to send a 6-digit OTP to the registered admin email."}</p>
+                `}
+                ${state.otpError ? `<div class="text-[#EF4444] text-xs font-medium">${escapeHtml(state.otpError)}</div>` : ""}
                 <button onclick="VC.sendOtp()" class="w-full grad-cta text-white py-2.5 rounded-full font-semibold">
-                  ${state.loginRole === "VC Admin" ? "Continue (Password)" : "Send 6-Digit OTP"}
+                  ${!isBookingMode && state.loginRole === "VC Admin" ? "Continue (Password)" : "Send 6-Digit OTP"}
                 </button>
-              `) : state.otpStep === "password" ? `
+              ` : state.otpStep === "password" ? `
                 <div class="p-3 rounded-xl bg-[#6366F1]/15 text-xs">VC Admin account: <strong>${escapeHtml(state.otpEmail)}</strong></div>
                 <input id="otp-password" type="password" placeholder="Enter VC Admin Password" class="ui-field w-full px-4 py-2.5 rounded-full border" />
-                ${state.otpError ? `<div class="text-[#EF4444]">${escapeHtml(state.otpError)}</div>` : ""}
+                ${state.otpError ? `<div class="text-[#EF4444] text-xs font-medium">${escapeHtml(state.otpError)}</div>` : ""}
                 <div class="flex gap-2">
                   <button onclick="VC.backToEmail()" class="px-4 py-2.5 rounded-full border border-[var(--border-input)]">Back</button>
                   <button onclick="VC.verifyPassword()" class="flex-1 grad-cta text-white py-2.5 rounded-full font-semibold">Sign In</button>
                 </div>
               ` : `
-                ${!IS_LIVE_API ? `<div class="p-3 rounded-xl bg-[#6366F1]/15">Local test OTP: <strong class="font-mono">${escapeHtml(state.otpCode)}</strong></div>` : `<div class="p-3 rounded-xl bg-[#6366F1]/15">Enter the 6-digit OTP sent to <strong>${escapeHtml(state.otpEmail)}</strong>.</div>`}
+                ${!IS_LIVE_API ? `<div class="p-3 rounded-xl bg-[#6366F1]/15">Local test OTP: <strong class="font-mono">${escapeHtml(state.otpCode)}</strong></div>` : `<div class="p-3 rounded-xl bg-[#6366F1]/15 text-xs">Enter the 6-digit OTP sent to <strong>${escapeHtml(state.otpEmail)}</strong>.</div>`}
                 <input id="otp-code" type="text" maxlength="6" placeholder="Enter 6-digit OTP" class="ui-field w-full px-4 py-2.5 rounded-full font-mono tracking-widest border" />
-                ${state.otpError ? `<div class="text-[#EF4444]">${escapeHtml(state.otpError)}</div>` : ""}
+                ${state.otpError ? `<div class="text-[#EF4444] text-xs font-medium">${escapeHtml(state.otpError)}</div>` : ""}
                 <div class="flex gap-2">
                   <button onclick="VC.backToEmail()" class="px-4 py-2.5 rounded-full border border-[var(--border-input)]">Back</button>
-                  <button onclick="VC.verifyOtp()" class="flex-1 grad-cta text-white py-2.5 rounded-full font-semibold">${isBookingOtp ? "Verify & Submit Booking" : "Verify & Sign In"}</button>
+                  <button onclick="VC.verifyOtp()" class="flex-1 grad-cta text-white py-2.5 rounded-full font-semibold">${isBookingMode ? "Verify & Open Book VC" : "Verify & Sign In"}</button>
                 </div>
               `}
             </div>
@@ -2751,8 +3007,9 @@
       return;
     }
 
-    if (!isAdminRole() && ["approvals", "users", "mail", "audit"].includes(state.view)) state.view = "overview";
+    if (!isAdminRole() && ["approvals", "users", "otplogs", "mail", "audit"].includes(state.view)) state.view = "overview";
     if ((!state.isAuthenticated || state.role === "User") && state.view === "monitoring") state.view = "overview";
+    if (state.view === "book" && !state.isAuthenticated) state.view = "overview";
 
     let page = "";
     if (state.view === "overview") page = renderOverview();
@@ -2760,6 +3017,7 @@
     else if (state.view === "history") page = renderHistory();
     else if (state.view === "approvals") page = renderApprovals();
     else if (state.view === "users") page = renderUsersView();
+    else if (state.view === "otplogs") page = renderOtpLogsView();
     else if (state.view === "monitoring") page = renderMonitoringView();
     else if (state.view === "audit") page = renderAuditLogsView();
     else if (state.view === "mail") page = renderMailOutbox();
@@ -2782,13 +3040,14 @@
   }
 
   window.VC = {
-    setView(v) { state.view = v; state.mobileMenu = false; render(); },
+    setView,
     setLearnTab(t) { state.learnTab = t; render(); },
     toggleMobileMenu() { state.mobileMenu = !state.mobileMenu; render(); },
     toggleTheme,
     switchRole,
     signOut,
     toggleDisplayMode,
+    refreshDisplayNow: loadPublicDisplay,
     toggleBrowserFullscreen,
     selectDate(d) { state.selectedDate = d; render(); },
     backToToday() { state.selectedDate = TODAY; state.calYear = todayY; state.calMonth = todayM - 1; render(); },
@@ -2797,15 +3056,24 @@
     jumpToBookSlot,
     toggleBookSlot,
     onBookDateChange,
-    setBookField(k, v, enforce = false) { state.bookForm[k] = v; if (enforce) enforceBookingConstraints(state.bookForm); render(); },
+    setBookField(k, v, enforce = false) {
+      state.bookForm[k] = v;
+      if (enforce) enforceBookingConstraints(state.bookForm);
+      if (k === "vcOption" || k === "category") dropConflictingSelectedSlots();
+      render();
+    },
     setBookFieldSilent(k, v) { state.bookForm[k] = v; },
     appendBookCc(email) { appendCcEmail(email, state.bookForm); },
     submitBookingRequest,
-    confirmPendingSlotBooking() { submitBookingRequest(null, true); },
+    finalizeBookingSubmission,
     openApproveModal,
     setApproveField(k, v, enforce = false) { state.approveModal[k] = v; if (enforce) enforceBookingConstraints(state.approveModal); render(); },
     setApproveSilent(k, v) { state.approveModal[k] = v; },
     confirmApproval,
+    openRescheduleModal,
+    setReschedField(k, v, enforce = false) { state.rescheduleModal[k] = v; if (enforce) enforceBookingConstraints(state.rescheduleModal); render(); },
+    setReschedSilent(k, v) { state.rescheduleModal[k] = v; },
+    confirmReschedule,
     openRejectModal,
     setRejectSilent(k, v) { state.rejectModal[k] = v; },
     confirmReject,
@@ -2814,7 +3082,9 @@
     openExtendModal,
     setExtendMins(m) { state.extendModal.extraMins = m; render(); },
     confirmExtend,
-    toggleAvReady,
+    openAvReadyModal,
+    setAvReadyField(k, v) { if (state.avReadyModal) state.avReadyModal[k] = v; },
+    confirmAvReadyModal,
     onboardUser,
     setBulkUsersText(v) { state.bulkUsersText = v; },
     bulkOnboardUsers,
@@ -2826,40 +3096,58 @@
     confirmDeleteUser,
     setHistorySearch(v) { state.historySearch = v; render(); },
     setHistoryFilter(v) { state.historyFilter = v; render(); },
+    setHistoryYear(v) { state.historyYear = v; render(); },
+    setHistoryMonth(v) { state.historyMonth = v; render(); },
     exportHistoryCsv,
     copyInviteMessage,
     openLinkModal,
     setLinkModalVal(v) { if (state.linkModal) state.linkModal.meetLink = v; },
     saveClientLink,
-    openOtpModal(mode = "login") { state.otpMode = mode; state.otpModal = true; state.otpStep = "email"; state.otpError = ""; render(); },
-    setLoginRole(r) { state.loginRole = r; render(); },
+    openOtpModal(mode = "login") {
+      state.pendingNavToBook = false;
+      state.pendingBookSlot = null;
+      state.otpMode = mode;
+      state.otpModal = true;
+      state.otpStep = "email";
+      state.otpError = "";
+      render();
+    },
+    setLoginRole(r) { state.loginRole = r; state.otpError = ""; render(); },
+    setOtpEmailSilent(v) { state.otpEmail = v; },
     backToEmail() { state.otpStep = "email"; state.otpError = ""; render(); },
     sendOtp,
     verifyOtp,
     verifyPassword,
     closeModals() {
+      state.confirmBookingModal = null;
       state.approveModal = null;
+      state.rescheduleModal = null;
       state.rejectModal = null;
       state.extendModal = null;
+      state.avReadyModal = null;
       state.editUserModal = null;
       state.deleteUserModal = null;
       state.linkModal = null;
-      state.pendingSlotConfirmModal = null;
       state.otpModal = false;
+      state.pendingNavToBook = false;
+      state.pendingBookSlot = null;
       render();
     }
   };
 
   render();
-  if (IS_LIVE_API) {
-    if (state.displayMode || !state.token) {
+  if (state.displayMode) {
+    startDisplayTimers();
+    loadPublicDisplay();
+  } else if (IS_LIVE_API) {
+    if (!state.token) {
       loadPublicDisplay().then(() => {
-        if (!state.token && state.displayBookings.length > 0) {
-          state.bookings = state.displayBookings;
+        if (!state.token) {
+          state.bookings = sortBookingsLatestFirst(state.displayBookings);
           render();
         }
       });
-    } else if (state.token) {
+    } else {
       loadBootstrap();
     }
   }
