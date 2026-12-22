@@ -472,9 +472,23 @@
     return holdingBookingsOn(dateStr).filter(b => b.status === "Active" || b.status === "Completed");
   }
 
-  // Resource-scoped conflict check: 1 Studio + 1 Hall + 1 Link Only simultaneously per slot.
-  // Blocks Active, Pending, AND Completed in the same resource lane.
+  // Returns ALL holding bookings (Active, Pending, Completed) overlapping a slot in a given lane
+  function getLaneBookings(dateStr, startStr, endStr, lane, listOverride = null) {
+    const s1 = timeToMins(startStr);
+    const e1 = timeToMins(endStr);
+    return holdingBookingsOn(dateStr, listOverride).filter(b => {
+      const bucket = b.resourceBucket || getResourceBucket(b.vcOption, b.category);
+      if (lane && bucket !== lane) return false;
+      return s1 < timeToMins(b.endTime) && e1 > timeToMins(b.startTime);
+    });
+  }
+
+  // Resource-scoped conflict check:
+  // - Studio: strictly 1 per slot (blocks Active, Pending, Completed)
+  // - Hall: strictly 1 per slot (blocks Active, Pending, Completed)
+  // - Link Only: UNLIMITED concurrent bookings per slot (never conflicts)
   function findConflict(dateStr, startStr, endStr, resourceBucket = null, ignoreId = null, listOverride = null) {
+    if (resourceBucket === "Link Only") return null;
     const s1 = timeToMins(startStr);
     const e1 = timeToMins(endStr);
     const list = holdingBookingsOn(dateStr, listOverride);
@@ -1516,18 +1530,24 @@
     return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${styles[status] || 'bg-slate-500 text-white'}">${escapeHtml(status)}</span>`;
   }
 
-  function laneChip(lane, booking) {
-    const short = lane === "Link Only" ? "Link" : lane;
-    if (!booking) {
-      return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#10B981]/15 text-[#10B981]">${short}: Free</span>`;
+  function laneChip(lane, bookingsOrBooking) {
+    const list = Array.isArray(bookingsOrBooking)
+      ? bookingsOrBooking
+      : (bookingsOrBooking ? [bookingsOrBooking] : []);
+    if (lane === "Link Only") {
+      if (list.length === 0) {
+        return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#10B981]/15 text-[#10B981]">Link: Open</span>`;
+      }
+      return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#009AA8]/15 text-[var(--text-id)]">Link: ${list.length} Booked · Open</span>`;
     }
-    const cls = booking.status === "Pending"
-      ? "bg-[#F59E0B]/20 text-[#D97706]"
-      : booking.status === "Completed"
-        ? "bg-[#64748B]/20 text-[#64748B]"
-        : "bg-[#EF4444]/15 text-[#EF4444]";
-    const lbl = booking.status === "Pending" ? "Hold" : booking.status === "Completed" ? "Done" : "Booked";
-    return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${cls}">${short}: ${lbl}</span>`;
+    const booking = list[0];
+    if (!booking) {
+      return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#10B981]/15 text-[#10B981]">${lane}: Free</span>`;
+    }
+    const isPending = booking.status === "Pending";
+    const cls = isPending ? "bg-[#F59E0B]/20 text-[#D97706]" : "bg-[#EF4444]/15 text-[#EF4444]";
+    const lbl = isPending ? "Pending" : "Booked";
+    return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${cls}">${lane}: ${lbl}</span>`;
   }
 
   function formatShareInvite(b) {
@@ -1763,7 +1783,7 @@
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 class="text-2xl font-bold text-[var(--text-main)]">Welcome ${escapeHtml(state.currentUserName)},</h2>
-            <p class="text-sm text-[var(--text-muted)] mt-1">1-hour slots · Simultaneous capacity per slot: <strong>1 Studio · 1 Hall · 1 Link Only</strong></p>
+            <p class="text-sm text-[var(--text-muted)] mt-1">1-hour slots · Per slot: <strong>1 Studio · 1 Hall · Multiple Link Only</strong></p>
           </div>
           <button onclick="VC.setView('book')" class="grad-cta text-white px-5 py-2.5 rounded-full text-sm font-semibold shadow-sm hover:opacity-95">
             + Book VC
@@ -1848,10 +1868,10 @@
                 const end = addMins(slot, 60);
                 const laneMap = {};
                 RESOURCE_LANES.forEach(l => {
-                  laneMap[l] = findConflict(state.selectedDate, slot, end, l);
+                  laneMap[l] = getLaneBookings(state.selectedDate, slot, end, l);
                 });
-                const slotBookings = [...new Set(Object.values(laneMap).filter(Boolean))];
-                const freeLanes = RESOURCE_LANES.filter(l => !laneMap[l]);
+                const slotBookings = [...new Set(Object.values(laneMap).flat())];
+                const openLanes = RESOURCE_LANES.filter(l => l === "Link Only" || laneMap[l].length === 0);
                 return `
                   <div class="px-5 py-3 space-y-2 ${slotBookings.length ? 'bg-[var(--bg-subtle)]/50' : 'hover:bg-[var(--bg-subtle)]'}">
                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1859,9 +1879,9 @@
                         <span class="text-sm font-mono tabular-nums font-semibold text-[var(--text-main)]">${format12h(slot)} – ${format12h(end)}</span>
                         ${RESOURCE_LANES.map(l => laneChip(l, laneMap[l])).join("")}
                       </div>
-                      ${isPastDate || freeLanes.length === 0 ? "" : `
+                      ${isPastDate || openLanes.length === 0 ? "" : `
                         <div class="flex flex-wrap gap-1.5">
-                          ${freeLanes.map(l => `
+                          ${openLanes.map(l => `
                             <button onclick="VC.jumpToBookSlot('${state.selectedDate}', '${slot}', '${l}')"
                               class="px-2.5 py-1 rounded-full text-[11px] font-semibold border border-[#5B6DF6] text-[#5B6DF6] hover:bg-[#5B6DF6] hover:text-white transition">
                               + ${l === "Link Only" ? "Link" : l}
@@ -1984,7 +2004,7 @@
             <div class="w-11 h-11 rounded-full bg-white/95 text-[#009AA8] flex items-center justify-center text-lg font-bold shrink-0">🏛</div>
             <div>
               <h2 class="text-lg font-bold">Book VC</h2>
-              <p class="text-sm text-white/90">Per slot capacity: 1 Studio · 1 Hall · 1 Link Only simultaneously · Today or future dates only</p>
+              <p class="text-sm text-white/90">Per slot capacity: 1 Studio · 1 Hall · Multiple Link Only simultaneously · Today or future dates only</p>
             </div>
           </div>
 
@@ -2066,18 +2086,29 @@
             <div>
               <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                 <label class="text-sm font-semibold text-[var(--text-main)]">Select 1-Hour Slot(s) for <strong>${escapeHtml(activeBucket)}</strong> <span class="text-[#EF4444]">*</span></label>
-                <span class="text-xs text-[var(--text-muted)]">${f.selectedSlots.length} slot(s) selected · Already booked/held ${escapeHtml(activeBucket)} slots are locked</span>
+                <span class="text-xs text-[var(--text-muted)]">${f.selectedSlots.length} slot(s) selected · ${activeBucket === "Link Only" ? "Multiple Link Only bookings allowed per slot" : `Already booked ${escapeHtml(activeBucket)} slots are locked`}</span>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                 ${BASE_SLOTS.map(s => {
                   const end = addMins(s, 60);
                   const conflict = findConflict(f.date, s, end, activeBucket);
+                  const linkCount = getLaneBookings(f.date, s, end, "Link Only").length;
                   const sel = f.selectedSlots.includes(s);
                   const laneStatus = RESOURCE_LANES.map(l => {
-                    const hit = findConflict(f.date, s, end, l);
-                    const sh = l === "Link Only" ? "L" : l[0];
-                    return `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${hit ? (hit.status === 'Pending' ? 'bg-[#F59E0B]/25 text-[#B45309]' : 'bg-[#EF4444]/20 text-[#EF4444]') : 'bg-[#10B981]/20 text-[#10B981]'}" title="${l}: ${hit ? hit.status : 'Available'}">${sh}</span>`;
+                    const hits = getLaneBookings(f.date, s, end, l);
+                    if (l === "Link Only") {
+                      return `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#10B981]/20 text-[#10B981]" title="Link Only: ${hits.length} booked (multi-allowed)">L${hits.length ? `·${hits.length}` : ""}</span>`;
+                    }
+                    const hit = hits[0];
+                    const sh = l[0];
+                    const stLbl = hit ? (hit.status === "Pending" ? "Pending" : "Booked") : "Free";
+                    return `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${hit ? (hit.status === 'Pending' ? 'bg-[#F59E0B]/25 text-[#B45309]' : 'bg-[#EF4444]/20 text-[#EF4444]') : 'bg-[#10B981]/20 text-[#10B981]'}" title="${l}: ${stLbl}">${sh}</span>`;
                   }).join("");
+                  const statusText = conflict
+                    ? `${escapeHtml(activeBucket)} ${conflict.status === "Pending" ? "Pending" : "Booked"} — Contact Admin`
+                    : (sel
+                        ? "Selected"
+                        : (activeBucket === "Link Only" && linkCount > 0 ? `${linkCount} booked · Open` : (activeBucket === "Link Only" ? "Open (Multi)" : "Available")));
                   return `
                     <button type="button" onclick="VC.toggleBookSlot('${s}')"
                       class="px-3 py-2.5 rounded-xl text-xs font-semibold border transition text-center space-y-1.5
@@ -2087,13 +2118,13 @@
                             ? 'grad-pill text-white border-transparent shadow-sm'
                             : 'border-[var(--border-input)] bg-[var(--bg-input)] text-[var(--text-main)] hover:border-[#5B6DF6]'}">
                       <div>${format12h(s)} – ${format12h(end)}</div>
-                      <div class="text-[11px] opacity-90">${conflict ? `${escapeHtml(activeBucket)} ${escapeHtml(conflict.status)} — Contact Admin` : (sel ? "Selected" : "Available")}</div>
+                      <div class="text-[11px] opacity-90">${statusText}</div>
                       <div class="flex justify-center gap-1">${laneStatus}</div>
                     </button>
                   `;
                 }).join("")}
               </div>
-              <div class="text-[11px] text-[var(--text-muted)] mt-2">Slot badges: <strong>S</strong> = Studio · <strong>H</strong> = Hall · <strong>L</strong> = Link Only (Green = Free, Amber = Pending Hold, Red = Booked)</div>
+              <div class="text-[11px] text-[var(--text-muted)] mt-2">Slot badges: <strong>S</strong> = Studio (1/slot) · <strong>H</strong> = Hall (1/slot) · <strong>L</strong> = Link Only (Multiple/slot) · Green = Free/Open, Amber = Pending, Red = Booked</div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -2473,7 +2504,7 @@
         cat: "user", screen: "1. Overview Dashboard & 3-Lane Availability", targetView: "overview", roleBadge: "All Roles",
         summary: "At-a-glance status of total sessions, pending approvals, monthly calendar, and per-slot Studio / Hall / Link Only availability.",
         features: [
-          "Simultaneous Capacity: Every 1-hour slot supports 1 Studio, 1 Hall, and 1 Link Only simultaneously.",
+          "Simultaneous Capacity: Every 1-hour slot supports 1 Studio, 1 Hall, and multiple Link Only bookings simultaneously.",
           "Click any open + Studio / + Hall / + Link button on Today's schedule to jump straight to Book VC."
         ]
       },
@@ -2542,132 +2573,242 @@
     const todayAll = source
       .filter(b => b.date === TODAY && (b.status === "Active" || b.status === "Pending" || b.status === "Completed"))
       .sort((a, b) => timeToMins(a.startTime) - timeToMins(b.startTime));
-    const todayLiveUpcoming = todayAll.filter(b => b.status === "Active" || b.status === "Pending");
     const todayPast = todayAll.filter(b => b.status === "Completed");
     const futureList = source
       .filter(b => b.date > TODAY && (b.status === "Active" || b.status === "Pending"))
       .sort((a, b) => a.date === b.date ? timeToMins(a.startTime) - timeToMins(b.startTime) : a.date.localeCompare(b.date));
-    const liveNow = todayLiveUpcoming.filter(b => b.status === "Active");
-    const nowStr = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
+
+    const nowObj = new Date();
+    const nowMins = nowObj.getHours() * 60 + nowObj.getMinutes();
+    const nowStr = nowObj.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
+    const fullDateStr = nowObj.toLocaleDateString("en-IN", { weekday: "long", day: "2-digit", month: "long", year: "numeric" });
     const syncedStr = state.displayRefreshedAt
       ? new Date(state.displayRefreshedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })
-      : "--:--";
+      : nowObj.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
+
+    const isOngoing = (b) => b.status === "Active" && timeToMins(b.startTime) <= nowMins && nowMins < timeToMins(b.endTime);
+
+    function laneSpotlightCard(lane, accentHex, icon, subtitle) {
+      const laneAll = todayAll.filter(b => getResourceBucket(b.vcOption, b.category) === lane && b.status === "Active");
+      const liveItems = laneAll.filter(isOngoing);
+      const nextItem = laneAll.find(b => timeToMins(b.startTime) > nowMins);
+      const isLive = liveItems.length > 0;
+      const featured = liveItems[0] || nextItem || null;
+
+      return `
+        <div class="relative overflow-hidden rounded-3xl border border-[var(--border-ui)] bg-[var(--bg-card)] shadow-sm p-5 flex flex-col justify-between gap-3">
+          <div class="absolute inset-x-0 top-0 h-1" style="background:${accentHex}"></div>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl flex items-center justify-center text-base" style="background:${accentHex}1F; color:${accentHex}">${icon}</div>
+              <div>
+                <div class="text-sm font-bold text-[var(--text-main)] leading-tight">${lane}</div>
+                <div class="text-[11px] text-[var(--text-muted)]">${subtitle}</div>
+              </div>
+            </div>
+            ${isLive ? `
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wide bg-[#19C39C]/15 text-[#10B981]">
+                <span class="w-2 h-2 rounded-full bg-[#19C39C] animate-pulse"></span>${lane === "Link Only" && liveItems.length > 1 ? `${liveItems.length} Live` : "Live Now"}
+              </span>
+            ` : nextItem ? `
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#5B6DF6]/15 text-[#5B6DF6]">Next ${format12h(nextItem.startTime)}</span>
+            ` : `
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#10B981]/15 text-[#10B981]">Available</span>
+            `}
+          </div>
+          ${featured ? `
+            <div class="space-y-1">
+              <div class="text-lg font-bold text-[var(--text-main)] truncate">${escapeHtml(featured.title)}</div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
+                <span class="font-mono font-semibold" style="color: var(--text-id)">${format12h(featured.startTime)} – ${format12h(featured.endTime)}</span>
+                <span>Host: <strong class="text-[var(--text-main)]">${escapeHtml(featured.bookedBy)}</strong></span>
+                <span>${featured.participants} pax</span>
+              </div>
+              <div class="flex items-center justify-between pt-1 text-[11px]">
+                <span class="text-[var(--text-muted)]">${escapeHtml(featured.vcOption)}</span>
+                <span class="font-semibold ${featured.avReady ? 'text-[#10B981]' : 'text-[#F59E0B]'}">${featured.avReady ? "✓ AV Ready" : "AV Pending"}</span>
+              </div>
+            </div>
+          ` : `
+            <div class="py-2">
+              <div class="text-base font-semibold text-[#10B981]">No upcoming sessions</div>
+              <div class="text-xs text-[var(--text-muted)] mt-0.5">${lane === "Link Only" ? "Open for multiple concurrent bookings" : "Open for booking today"}</div>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function displayStatusPill(b) {
+      if (isOngoing(b)) return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#19C39C] text-white">Live</span>`;
+      if (b.status === "Pending") return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F59E0B]/20 text-[#D97706]">Pending</span>`;
+      return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#EF4444]/15 text-[#EF4444]">Booked</span>`;
+    }
+
+    function formatDateBadge(iso) {
+      const clean = normalizeDate(iso);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return { day: "--", mon: "---" };
+      const [y, m, d] = clean.split("-").map(Number);
+      return { day: String(d).padStart(2, "0"), mon: MONTH_NAMES[m - 1].slice(0, 3).toUpperCase() };
+    }
 
     return `
-      <div class="min-h-screen flex flex-col p-6 sm:p-10 space-y-6" style="background: var(--bg-page); color: var(--text-main)">
-        <div class="grad-banner rounded-3xl px-7 py-6 text-white flex flex-wrap items-center justify-between gap-4 shadow-lg">
-          <div class="flex items-center gap-4">
-            <div class="w-14 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-base font-extrabold tracking-wider">VCR</div>
-            <div>
-              <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">VCR Portal — Live Schedule Display</h1>
-              <p class="text-sm sm:text-base text-white/90">Video Conference Reservation Portal · ${formatDateDMY(TODAY)} · 1 Studio · 1 Hall · 1 Link Only per slot · Auto-refresh hourly (Last synced: ${syncedStr})</p>
+      <div class="min-h-screen flex flex-col p-4 sm:p-7 gap-5" style="background: var(--bg-page); color: var(--text-main)">
+        <!-- Executive Header Bar -->
+        <div class="grad-banner rounded-3xl px-6 py-4 text-white flex flex-wrap items-center justify-between gap-4 shadow-lg">
+          <div class="flex items-center gap-4 min-w-0">
+            <div class="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center text-sm font-extrabold tracking-widest shadow-inner shrink-0">VCR</div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">VCR Portal</h1>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-semibold">
+                  <span class="w-2 h-2 rounded-full bg-[#6EE7B7] animate-pulse"></span> LIVE
+                </span>
+              </div>
+              <p class="text-xs sm:text-sm text-white/90 truncate">Video Conference Reservation Portal · ${escapeHtml(fullDateStr)}</p>
             </div>
           </div>
-          <div class="flex flex-wrap items-center gap-2.5">
-            <span id="display-live-clock" class="px-4 py-2 rounded-full bg-white/20 font-mono text-base font-bold tabular-nums">${nowStr}</span>
-            <button onclick="VC.refreshDisplayNow()" class="px-3.5 py-2 rounded-full bg-white/20 hover:bg-white/30 text-sm font-semibold">↻ Refresh</button>
-            <button onclick="VC.toggleTheme()" class="px-3.5 py-2 rounded-full bg-white/20 hover:bg-white/30 text-sm font-semibold">${state.theme === "dark" ? "☀ Light" : "🌙 Dark"}</button>
-            <button onclick="VC.toggleBrowserFullscreen()" class="px-3.5 py-2 rounded-full bg-white/20 hover:bg-white/30 text-sm font-semibold">⛶ Fullscreen</button>
-            <button onclick="VC.toggleDisplayMode(false)" class="px-4 py-2 rounded-full bg-white text-[#2D2A55] text-sm font-bold hover:opacity-95">Exit</button>
+
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div class="text-right pr-2 border-r border-white/25 hidden sm:block">
+              <div id="display-live-clock" class="font-mono text-2xl font-bold leading-none tabular-nums tracking-tight">${nowStr}</div>
+              <div class="text-[10px] text-white/80 mt-1">Auto-refresh 1h · Synced ${syncedStr}</div>
+            </div>
+            <button onclick="VC.refreshDisplayNow()" title="Refresh Now" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold transition">↻ Refresh</button>
+            <button onclick="VC.toggleTheme()" title="Toggle Theme" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold transition">${state.theme === "dark" ? "☀ Light" : "🌙 Dark"}</button>
+            <button onclick="VC.toggleBrowserFullscreen()" title="Fullscreen" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold transition">⛶ Full</button>
+            <button onclick="VC.toggleDisplayMode(false)" class="px-4 py-2 rounded-xl bg-white text-[#2D2A55] text-xs font-bold hover:opacity-95 shadow-sm transition">Exit</button>
           </div>
         </div>
 
-        ${liveNow.length ? `
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            ${liveNow.slice(0, 3).map(b => `
-              <div class="bg-[var(--bg-card)] border-2 border-[#19C39C] rounded-2xl p-5 shadow-sm space-y-1.5">
-                <div class="flex items-center justify-between">
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#19C39C]/15 text-[#10B981] text-[11px] font-bold uppercase">
-                    <span class="w-2 h-2 rounded-full bg-[#19C39C] animate-pulse"></span> ${escapeHtml(getResourceBucket(b.vcOption, b.category))}
-                  </span>
-                  <span class="font-mono text-xs font-bold" style="color: var(--text-id)">${format12h(b.startTime)} – ${format12h(b.endTime)}</span>
-                </div>
-                <div class="text-lg font-bold text-[var(--text-main)] truncate">${escapeHtml(b.title)}</div>
-                <div class="text-xs text-[var(--text-muted)]">${escapeHtml(b.vcOption)} · ${b.participants} pax · ${escapeHtml(b.bookedBy)}</div>
-                <div class="text-xs font-semibold ${b.avReady ? 'text-[#10B981]' : 'text-[#F59E0B]'}">${b.avReady ? "✓ AV Ready" : "AV Setup Pending"}</div>
-              </div>
-            `).join("")}
-          </div>
-        ` : ""}
+        <!-- 3-Column Live Spotlight Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          ${laneSpotlightCard("Studio", "#7C5CFA", "🎬", "1 booking per slot")}
+          ${laneSpotlightCard("Hall", "#009AA8", "🏛", "1 booking per slot")}
+          ${laneSpotlightCard("Link Only", "#10B981", "🔗", "Multiple bookings per slot")}
+        </div>
 
-        <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl overflow-hidden">
-          <div class="teal-header text-white px-6 py-4 flex items-center justify-between">
-            <h3 class="text-lg font-bold">Today's 3-Lane Availability Matrix (${formatDateDMY(TODAY)})</h3>
-            <span class="text-xs opacity-90">Links Hidden · Public View</span>
-          </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr class="bg-[var(--bg-subtle)] text-[var(--text-main)] border-b border-[var(--border-ui)]">
-                  <th class="py-3 px-5 font-semibold w-44">Slot</th>
-                  <th class="py-3 px-4 font-semibold">Studio</th>
-                  <th class="py-3 px-4 font-semibold">Hall</th>
-                  <th class="py-3 px-4 font-semibold">Link Only</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-[var(--border-ui)]">
-                ${BASE_SLOTS.map(slot => {
-                  const end = addMins(slot, 60);
-                  return `
-                    <tr>
-                      <td class="py-3 px-5 font-mono font-bold whitespace-nowrap" style="color: var(--text-date)">${format12h(slot)} – ${format12h(end)}</td>
-                      ${RESOURCE_LANES.map(lane => {
-                        const b = findConflict(TODAY, slot, end, lane, null, todayAll);
-                        if (!b) return `<td class="py-3 px-4"><span class="text-xs font-semibold text-[#10B981]">Free</span></td>`;
-                        return `
-                          <td class="py-3 px-4">
-                            <div class="font-semibold text-[var(--text-main)] text-xs">${escapeHtml(b.title)}</div>
-                            <div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-[var(--text-muted)]">
-                              <span>${escapeHtml(b.bookedBy)} · ${b.participants}p</span>
-                              ${statusBadge(b.status)}
+        <!-- Main Signage Grid -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 flex-1">
+          <!-- Today's Compact 2-Column Schedule Grid -->
+          <div class="xl:col-span-8 bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl p-5 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-ui)]">
+              <div>
+                <h2 class="text-base sm:text-lg font-bold text-[var(--text-main)]">Today's Schedule</h2>
+                <p class="text-xs text-[var(--text-muted)]">${formatDateDMY(TODAY)} · ${todayAll.length} booking(s) · Private meeting links hidden</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#10B981]/15 text-[#10B981]">Free / Open</span>
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F59E0B]/20 text-[#D97706]">Pending</span>
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#EF4444]/15 text-[#EF4444]">Booked</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              ${BASE_SLOTS.map(slot => {
+                const end = addMins(slot, 60);
+                const studioB = getLaneBookings(TODAY, slot, end, "Studio", todayAll)[0];
+                const hallB = getLaneBookings(TODAY, slot, end, "Hall", todayAll)[0];
+                const linkBs = getLaneBookings(TODAY, slot, end, "Link Only", todayAll);
+                const allHere = [...(studioB ? [studioB] : []), ...(hallB ? [hallB] : []), ...linkBs];
+                const isSlotNow = timeToMins(slot) <= nowMins && nowMins < timeToMins(end);
+                const isPastSlot = timeToMins(end) <= nowMins;
+                const borderAccent = isSlotNow ? "#19C39C" : (allHere.length ? "#009AA8" : (isPastSlot ? "#94A3B8" : "#10B981"));
+
+                return `
+                  <div class="rounded-2xl border ${isSlotNow ? 'border-[#19C39C] shadow-sm' : 'border-[var(--border-ui)]'} bg-[var(--bg-subtle)]/70 p-3.5 flex flex-col gap-2.5" style="border-left: 4px solid ${borderAccent}">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-2">
+                        <span class="font-mono text-xs sm:text-sm font-bold tabular-nums text-[var(--text-main)]">${format12h(slot)} – ${format12h(end)}</span>
+                        ${isSlotNow ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-[#19C39C]/20 text-[#10B981]">Now</span>` : ""}
+                      </div>
+                      <div class="flex flex-wrap gap-1 justify-end">
+                        ${laneChip("Studio", studioB)}
+                        ${laneChip("Hall", hallB)}
+                        ${laneChip("Link Only", linkBs)}
+                      </div>
+                    </div>
+
+                    ${allHere.length === 0 ? `
+                      <div class="text-xs text-[var(--text-muted)] italic pl-0.5">${isPastSlot ? "No bookings in this slot" : "All rooms & online links available"}</div>
+                    ` : `
+                      <div class="space-y-1.5">
+                        ${allHere.map(b => {
+                          const lane = getResourceBucket(b.vcOption, b.category);
+                          return `
+                            <div class="rounded-xl bg-[var(--bg-card)] border border-[var(--border-ui)] px-3 py-2 flex items-center justify-between gap-2">
+                              <div class="min-w-0">
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                  <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 ${lane === 'Studio' ? 'bg-[#7C5CFA]/15 text-[#7C5CFA]' : lane === 'Hall' ? 'bg-[#009AA8]/15 text-[#009AA8]' : 'bg-[#10B981]/15 text-[#10B981]'}">${lane === "Link Only" ? "Link" : lane}</span>
+                                  <span class="text-xs font-bold text-[var(--text-main)] truncate">${escapeHtml(b.title)}</span>
+                                </div>
+                                <div class="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                                  ${escapeHtml(b.bookedBy)} · ${b.participants} pax${b.shiftedMins > 0 ? ` · <span class="text-[#F59E0B] font-semibold">+${b.shiftedMins}m</span>` : ""}
+                                </div>
+                              </div>
+                              <div class="shrink-0">${displayStatusPill(b)}</div>
                             </div>
-                          </td>
-                        `;
-                      }).join("")}
-                    </tr>
+                          `;
+                        }).join("")}
+                      </div>
+                    `}
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+
+          <!-- Right Column: Upcoming & Earlier Today -->
+          <div class="xl:col-span-4 flex flex-col gap-5">
+            <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl p-5 shadow-sm space-y-3.5">
+              <div class="flex items-center justify-between pb-2.5 border-b border-[var(--border-ui)]">
+                <h2 class="text-base font-bold text-[var(--text-main)]">Upcoming Days</h2>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#5B6DF6]/15 text-[#5B6DF6]">${futureList.length}</span>
+              </div>
+              <div class="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+                ${futureList.length === 0 ? `<p class="text-xs text-[var(--text-muted)] py-3 text-center">No upcoming meetings scheduled yet.</p>` : futureList.slice(0, 10).map(b => {
+                  const db = formatDateBadge(b.date);
+                  const lane = getResourceBucket(b.vcOption, b.category);
+                  return `
+                    <div class="rounded-2xl border border-[var(--border-ui)] bg-[var(--bg-subtle)]/70 p-3 flex items-center gap-3">
+                      <div class="w-12 h-12 rounded-xl grad-pill text-white flex flex-col items-center justify-center shrink-0 shadow-sm">
+                        <span class="text-base font-extrabold leading-none tabular-nums">${db.day}</span>
+                        <span class="text-[9px] font-bold tracking-wider mt-0.5 opacity-95">${db.mon}</span>
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <div class="text-sm font-bold text-[var(--text-main)] truncate">${escapeHtml(b.title)}</div>
+                        <div class="text-[11px] font-mono font-medium mt-0.5" style="color: var(--text-id)">${format12h(b.startTime)} – ${format12h(b.endTime)}</div>
+                        <div class="text-[11px] text-[var(--text-muted)] truncate">${lane} · ${b.participants} pax · ${escapeHtml(b.bookedBy)}</div>
+                      </div>
+                      <div class="shrink-0">${displayStatusPill(b)}</div>
+                    </div>
                   `;
                 }).join("")}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              </div>
+            </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div class="lg:col-span-6 bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl overflow-hidden">
-            <div class="px-6 py-4 border-b border-[var(--border-ui)] bg-[var(--bg-subtle)]">
-              <h3 class="text-base font-bold text-[var(--text-main)]">Today's Completed (Past) Meetings (${todayPast.length})</h3>
-            </div>
-            <div class="divide-y divide-[var(--border-ui)]">
-              ${todayPast.length === 0 ? `<p class="p-6 text-sm text-[var(--text-muted)]">No completed meetings yet today.</p>` : todayPast.map(b => `
-                <div class="px-6 py-3.5 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div class="font-bold text-[var(--text-main)] text-sm">${escapeHtml(b.title)}</div>
-                    <div class="text-xs text-[var(--text-muted)]">${escapeHtml(getResourceBucket(b.vcOption, b.category))} · ${escapeHtml(b.vcOption)} · ${b.participants} pax · ${escapeHtml(b.bookedBy)}</div>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <span class="font-mono text-xs text-[var(--text-muted)]">${format12h(b.startTime)} – ${format12h(b.endTime)}</span>
-                    ${statusBadge(b.status)}
-                  </div>
-                </div>
-              `).join("")}
-            </div>
-          </div>
-
-          <div class="lg:col-span-6 bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl overflow-hidden">
-            <div class="px-6 py-4 border-b border-[var(--border-ui)] bg-[var(--bg-subtle)]">
-              <h3 class="text-base font-bold text-[var(--text-main)]">Upcoming Days (${futureList.length})</h3>
-            </div>
-            <div class="divide-y divide-[var(--border-ui)]">
-              ${futureList.length === 0 ? `<p class="p-6 text-sm text-[var(--text-muted)]">No future meetings scheduled yet.</p>` : futureList.map(b => `
-                <div class="px-6 py-3.5 space-y-1">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-sm font-bold text-[var(--text-main)]">${escapeHtml(b.title)}</span>
-                    ${statusBadge(b.status)}
-                  </div>
-                  <div class="text-xs font-medium" style="color: var(--text-date)">📅 ${formatDateDMY(b.date)} · ${format12h(b.startTime)} – ${format12h(b.endTime)}</div>
-                  <div class="text-xs text-[var(--text-muted)]">${escapeHtml(getResourceBucket(b.vcOption, b.category))} · ${escapeHtml(b.vcOption)} · ${b.participants} pax · ${escapeHtml(b.bookedBy)}</div>
-                </div>
-              `).join("")}
+            <div class="bg-[var(--bg-card)] border border-[var(--border-ui)] rounded-3xl p-5 shadow-sm space-y-3">
+              <div class="flex items-center justify-between pb-2.5 border-b border-[var(--border-ui)]">
+                <h2 class="text-base font-bold text-[var(--text-main)]">Earlier Today (Booked)</h2>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#64748B]/15 text-[var(--text-muted)]">${todayPast.length}</span>
+              </div>
+              <div class="space-y-2 max-h-[220px] overflow-y-auto pr-1">
+                ${todayPast.length === 0 ? `<p class="text-xs text-[var(--text-muted)] py-3 text-center">No earlier sessions today.</p>` : todayPast.map(b => {
+                  const lane = getResourceBucket(b.vcOption, b.category);
+                  return `
+                    <div class="rounded-xl border border-[var(--border-ui)] bg-[var(--bg-subtle)]/50 px-3 py-2 flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="text-xs font-semibold text-[var(--text-main)] truncate">${escapeHtml(b.title)}</div>
+                        <div class="text-[11px] text-[var(--text-muted)] truncate">${lane} · ${escapeHtml(b.bookedBy)} · ${b.participants} pax</div>
+                      </div>
+                      <div class="text-right shrink-0">
+                        <div class="font-mono text-[10px] text-[var(--text-muted)]">${format12h(b.startTime)}</div>
+                        <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold bg-[#EF4444]/15 text-[#EF4444]">Booked</span>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
             </div>
           </div>
         </div>
